@@ -1,0 +1,5 @@
+# Local development: production deps + data fetching + tests.
+-r requirements.txt
+nba_api>=1.10
+pandas>=2.2
+pytest>=8

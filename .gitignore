@@ -1,0 +1,8 @@
+.venv/
+__pycache__/
+.pytest_cache/
+.DS_Store
+# raw nba_api dumps from spikes; only data/shots.db is committed
+data/raw/
+.env
+.env.*
