@@ -48,6 +48,93 @@ function row(z) {
     </tr>`;
 }
 
+// ---------- compare table ----------
+
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+
+/**
+ * Which side to bold: "a" | "b" | null. Same rules as the ± column, so the
+ * table never declares a winner on noise:
+ * - both need >= MIN_SAMPLE attempts (low-sample: no verdict)
+ * - the gap must exceed DEAD_ZONE (closer than 0.02 PPS: too close to call)
+ */
+export function betterSide(a, b) {
+  if (a?.pps == null || b?.pps == null) return null;
+  if (a.attempts < MIN_SAMPLE || b.attempts < MIN_SAMPLE) return null;
+  if (Math.abs(a.pps - b.pps) <= DEAD_ZONE) return null;
+  return a.pps > b.pps ? "a" : "b";
+}
+
+function ppsCell(z, isBetter) {
+  if (!z?.attempts) return `<td class="num pps-cell" title="0 FGA">${DASH}</td>`;
+  const low = z.attempts < MIN_SAMPLE;
+  const cls = ["num", "pps-cell", low && "low-sample", isBetter && "better"].filter(Boolean).join(" ");
+  const marker = low ? `<sup class="low-marker" title="Fewer than ${MIN_SAMPLE} attempts">*</sup>` : "";
+  return `<td class="${cls}" title="${z.attempts} FGA">${num(z.pps)}${marker}</td>`;
+}
+
+/** Render two /api/zones responses side by side: Zone, A PPS, B PPS, Lg PPS. */
+export function renderCompareTable(container, zonesA, zonesB, nameA, nameB) {
+  const byZoneB = new Map(zonesB.zones.map((z) => [z.zone, z]));
+  const shownA = zonesA.zones.filter((z) => !HIDDEN_ZONES.has(z.zone));
+  const ta = zonesA.totals;
+  const tb = zonesB.totals;
+
+  const rows = shownA.map((a) => {
+    const b = byZoneB.get(a.zone);
+    const better = betterSide(a, b);
+    const swatch = `<span class="zone-swatch" style="background: var(${ZONE_COLOR_VAR[a.zone]})"></span>`;
+    return `
+      <tr data-zone="${a.zone}" tabindex="0" aria-pressed="false"
+          title="Click to highlight ${a.zone} on both courts">
+        <th scope="row">${swatch}${a.zone}</th>
+        ${ppsCell(a, better === "a")}
+        ${ppsCell(b, better === "b")}
+        <td class="num muted">${num(a.league_pps)}</td>
+      </tr>`;
+  });
+
+  const totalsBetter = betterSide(ta, tb);
+  const hidden = (zs) => zs.zones.filter((z) => HIDDEN_ZONES.has(z.zone)).reduce((s, z) => s + z.attempts, 0);
+  const hiddenA = hidden(zonesA);
+  const hiddenB = hidden(zonesB);
+  const anyLow = [...shownA, ...zonesB.zones.filter((z) => !HIDDEN_ZONES.has(z.zone)), ta, tb]
+    .some((z) => z.attempts > 0 && z.attempts < MIN_SAMPLE);
+
+  container.innerHTML = `
+    <p class="compare-key"><b>A</b> ${esc(nameA)} (${ta.attempts} FGA) · <b>B</b> ${esc(nameB)} (${tb.attempts} FGA)</p>
+    <table class="zone-table compare-table">
+      <thead>
+        <tr>
+          <th scope="col">Zone</th>
+          <th scope="col" class="num" title="${esc(nameA)}: points per shot">A PPS</th>
+          <th scope="col" class="num" title="${esc(nameB)}: points per shot">B PPS</th>
+          <th scope="col" class="num" title="League PPS">Lg PPS</th>
+        </tr>
+      </thead>
+      <tbody>${rows.join("")}</tbody>
+      <tfoot>
+        <tr class="totals-row">
+          <th scope="row">Totals</th>
+          ${ppsCell(ta, totalsBetter === "a")}
+          ${ppsCell(tb, totalsBetter === "b")}
+          <td class="num muted">${num(ta.league_pps)}</td>
+        </tr>
+      </tfoot>
+    </table>
+    <ul class="table-notes">
+      <li>Click a zone to highlight it on both courts; click again or press Esc to clear.</li>
+      <li><b>Bold</b> = better PPS, only when both players have ≥ ${MIN_SAMPLE} attempts and the gap is over ${DEAD_ZONE}.
+        Hover a cell for its FGA.</li>
+      ${anyLow ? `<li><span class="low-marker">*</span> Fewer than ${MIN_SAMPLE} attempts: faded, treat with caution.</li>` : ""}
+      <li>Heatmap: hex size = raw shot volume on one shared scale, so the higher-volume player's
+        hexes look larger. Compare colors (efficiency), not sizes, between players.</li>
+      <li>PPS = field-goal points ÷ attempts (no free throws). Backcourt not listed (NBA's data keeps made
+        end-of-quarter heaves but almost none of the misses).${hiddenA || hiddenB
+          ? ` Totals include backcourt shots (A: ${hiddenA}, B: ${hiddenB}).` : ""}</li>
+    </ul>`;
+}
+
 /** Mark the row for `zone` as selected (null clears). Called by main.js. */
 export function markSelectedRow(container, zone) {
   for (const tr of container.querySelectorAll("tbody tr[data-zone]")) {

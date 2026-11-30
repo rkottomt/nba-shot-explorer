@@ -14,10 +14,21 @@
 
   <section class="controls" aria-label="Chart controls">
     <label class="field">
-      <span class="field-label">Player</span>
+      <span class="field-label" id="player-a-label">Player</span>
       <input id="player-input" list="player-list" placeholder="Search players…"
              autocomplete="off" spellcheck="false">
       <datalist id="player-list"></datalist>
+    </label>
+
+    <label class="field" id="player-b-field" hidden>
+      <span class="field-label">Player B</span>
+      <!-- Same datalist as player A: one list of names for both pickers. -->
+      <input id="player-b-input" list="player-list" placeholder="Pick a player to compare…"
+             autocomplete="off" spellcheck="false">
+    </label>
+
+    <label class="check">
+      <input type="checkbox" id="compare-toggle"><span>Compare</span>
     </label>
 
     <fieldset class="toggle">
@@ -38,16 +49,27 @@
     </label>
   </section>
 
-  <main class="layout">
-    <section class="panel chart-panel">
+  <main class="layout" id="layout">
+    <!-- Two identical chart panels. Panel B is shown only in compare mode. -->
+    <section class="panel chart-panel" id="panel-a">
       <div class="panel-head">
-        <h2 id="chart-title">Loading…</h2>
-        <div id="legend" class="legend" aria-live="polite"></div>
+        <h2 class="chart-title">Loading…</h2>
+        <div class="legend" aria-live="polite"></div>
       </div>
+      <div class="chart-wrap">
+        <svg class="court-svg" viewBox="0 0 500 470" role="img" aria-label="Half-court shot chart, player A"></svg>
+        <div class="status" role="status" hidden></div>
+      </div>
+    </section>
 
-      <div id="chart-wrap" class="chart-wrap">
-        <svg id="court" viewBox="0 0 500 470" role="img" aria-label="Half-court shot chart"></svg>
-        <div id="status" class="status" role="status" hidden></div>
+    <section class="panel chart-panel" id="panel-b" hidden>
+      <div class="panel-head">
+        <h2 class="chart-title">Player B</h2>
+        <div class="legend" aria-live="polite"></div>
+      </div>
+      <div class="chart-wrap">
+        <svg class="court-svg" viewBox="0 0 500 470" role="img" aria-label="Half-court shot chart, player B"></svg>
+        <div class="status" role="status" hidden></div>
       </div>
     </section>
 

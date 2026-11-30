@@ -59,15 +59,16 @@ export function diffColorScale() {
 }
 
 /**
- * Draw hexbins into `layer`, replacing any dots.
- * - size  = number of shots in the hex (sqrt scale, so AREA tracks volume)
- * - color = actual FG% − expectedFg(hex shots), only if the hex has >= minShots;
- *           smaller hexes are drawn as hollow dashed outlines (volume, no verdict).
+ * Bin one player's shots into hexes and score each hex. Pure data, no drawing:
+ * main.js bins BOTH players first so it can give them one shared size scale.
+ * - bin.diff    = actual FG% − expectedFg(hex shots)
+ * - bin.colored = enough shots (>= minShots) to show that diff as a color
+ * - bin.leaders = zone(s) owning the hex, for highlighting
  */
-export function drawHexbin(layer, shots, leagueFg, minShots) {
-  layer.selectAll("circle.shot").remove();               // leaving dots mode
+export function binShots(shots, leagueFg, minShots) {
   const visible = shots.filter((s) => s.zone !== "Backcourt");
   const bins = hexbin(visible);                           // arrays of shots, with .x/.y centers
+  bins.hiddenBackcourt = shots.length - visible.length;
 
   for (const bin of bins) {
     bin.makes = d3.sum(bin, (s) => s.made);
@@ -84,10 +85,29 @@ export function drawHexbin(layer, shots, leagueFg, minShots) {
     bin.leaders = bin.zoneCounts.filter(([, n]) => n === bin.zoneCounts[0][1]).map(([z]) => z);
   }
 
-  // Size domain tops out at the SIZE_CAP_PERCENTILE hex, not the max: otherwise
-  // one huge rim hex would shrink every other hex. Bigger hexes clamp to full size.
-  const counts = bins.map((b) => b.length).sort(d3.ascending);
-  const sizeMax = Math.max(1, d3.quantile(counts, SIZE_CAP_PERCENTILE) ?? 1);
+  return bins;
+}
+
+/**
+ * Top of the hex size scale, from one or more players' bins pooled together.
+ * It's the SIZE_CAP_PERCENTILE hex, not the max: otherwise one huge rim hex would
+ * shrink every other hex. Pooling in compare mode means a 20-shot hex is drawn
+ * the same size on both courts.
+ */
+export function hexSizeMax(binLists) {
+  const counts = binLists.flat().map((b) => b.length).sort(d3.ascending);
+  return Math.max(1, d3.quantile(counts, SIZE_CAP_PERCENTILE) ?? 1);
+}
+
+/**
+ * Draw scored bins (from binShots) into `layer`, replacing any dots.
+ * - size  = number of shots in the hex (sqrt scale, so AREA tracks volume),
+ *           shared across courts via sizeMax
+ * - color = bin.diff on the fixed diverging scale, only if bin.colored;
+ *           other hexes are faint dashed outlines (volume, no verdict).
+ */
+export function drawHexbin(layer, bins, sizeMax) {
+  layer.selectAll("circle.shot").remove();               // leaving dots mode
   const size = d3.scaleSqrt().domain([0, sizeMax]).range([0, HEX_RADIUS]).clamp(true);
   const color = diffColorScale();
 
@@ -105,7 +125,7 @@ export function drawHexbin(layer, shots, leagueFg, minShots) {
   return {
     hexes: bins.length,
     colored: bins.filter((b) => b.colored).length,
-    hiddenBackcourt: shots.length - visible.length,
+    hiddenBackcourt: bins.hiddenBackcourt,
   };
 }
 

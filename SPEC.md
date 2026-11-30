@@ -434,6 +434,7 @@ services:
 - My zones match NBA's on **100%** of 233,633 shots after fixing 4 boundary bugs that the agreement test found. The test requires ≥ 99.9%.
 - One season only. Adding more means running the script again with `--season 2024-25`.
 - The hexbin slider is there because small samples are noisy. The default of 8 is a judgment call, and the slider lets the viewer see that.
+- **Compare mode hex size = raw shot volume** on one shared scale (98th percentile of both players' hexes pooled). The higher-volume player's hexes look larger everywhere; for example, SGA has 1,321 FGA and Curry has 799. That's deliberate, so that equal counts draw at equal sizes. Compare *colors* (efficiency vs league) between players, not sizes. Normalizing size per player would hide real volume differences. The table footer says the same thing.
 - The data is a static snapshot as of the time the script was run, not live.
 
 ---

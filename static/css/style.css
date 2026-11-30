@@ -80,7 +80,23 @@ body {
 @media (min-width: 1080px) {
   .layout { grid-template-columns: minmax(0, 3fr) minmax(380px, 2fr); }
 }
+/* Compare mode: two courts side by side, the table full width underneath.
+   Below 760px everything stacks (A, B, table). */
+@media (min-width: 760px) {
+  .layout.compare { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .layout.compare .side-panel { grid-column: 1 / -1; }
+}
 .side-panel h2 { margin-bottom: 8px; }
+
+/* `hidden` must win over display rules like .field { display: flex }. */
+[hidden] { display: none !important; }
+
+/* Compare checkbox, styled like the toggle buttons. */
+.check { display: inline-flex; align-items: center; gap: 8px; cursor: pointer;
+  padding: 7px 12px; border-radius: 8px; border: 1px solid var(--border);
+  background: var(--surface); color: var(--ink-2); }
+.check input { accent-color: var(--ink); margin: 0; }
+.check:has(input:checked) { color: var(--ink); border-color: var(--ink-2); }
 
 /* ---------- zone table ---------- */
 .zone-table-wrap { overflow-x: auto; transition: opacity 150ms; }
@@ -115,7 +131,12 @@ body {
 .diff.below { color: var(--below); }
 .diff.even { color: var(--ink-2); }
 .diff .arrow { font-size: 0.7em; }
-.diff.low-sample { opacity: 0.45; }
+.diff.low-sample, .pps-cell.low-sample { opacity: 0.45; }
+
+/* Compare table */
+.compare-key { margin: 0 0 6px; font-size: 0.82rem; color: var(--ink-2); }
+.compare-key b { color: var(--ink); }
+.pps-cell.better { font-weight: 700; color: var(--ink); }
 .low-marker { color: var(--ink-2); font-weight: 700; margin-left: 1px; }
 .table-notes {
   margin: 10px 0 0; padding-left: 16px;
@@ -172,7 +193,7 @@ h2 { margin: 0; font-size: 1.05rem; }
 
 /* ---------- chart ---------- */
 .chart-wrap { position: relative; }
-#court { display: block; width: 100%; height: auto; }   /* viewBox scales it to the container */
+.court-svg { display: block; width: 100%; height: auto; }   /* viewBox scales it to the container */
 
 /* Court is drawn above the dots; it must never block hovers on them. */
 .court { pointer-events: none; }

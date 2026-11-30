@@ -2,9 +2,10 @@
 import { getMeta, getPlayers, getShots, getZones } from "./api.js";
 import { drawCourt } from "./court.js";
 import {
-  drawDots, drawHexbin, clearDots, describeShot, describeHex, diffColorScale, applyHighlight,
+  drawDots, binShots, hexSizeMax, drawHexbin, clearDots,
+  describeShot, describeHex, diffColorScale, applyHighlight,
 } from "./shotchart.js";
-import { renderZoneTable, markSelectedRow } from "./zonetable.js";
+import { renderZoneTable, renderCompareTable, markSelectedRow } from "./zonetable.js";
 import { MIN_HEX_SHOTS, MIN_HEX_SHOTS_RANGE, FG_DIFF_CLAMP } from "./constants.js";
 
 const d3 = window.d3;
@@ -15,77 +16,90 @@ const SEASON_TYPE_LABEL = { regular: "Regular season", playoffs: "Playoffs" };
 const state = {
   season: null,
   seasonType: "regular",
-  player: null,              // { id, name }
-  mode: "dots",              // "dots" | "hex"
-  minHexShots: MIN_HEX_SHOTS,
-  highlightZone: null,       // zone name picked in the table, or null
+  playerA: null,             // { id, name }
+  playerB: null,             // { id, name } or null; only used when compare is on
+  compare: false,
+  mode: "dots",              // "dots" | "hex"   (shared by both courts)
+  minHexShots: MIN_HEX_SHOTS,                 // (shared by both courts)
+  highlightZone: null,       // zone picked in the table, highlighted on both courts
 };
 
-// The last /api/shots response that was drawn. Switching mode or moving the
-// slider redraws from this, without fetching again.
-let current = null;
+// Last responses drawn, per slot: { shots, zones } or null. Switching mode,
+// moving the slider or toggling compare redraws from these without fetching.
+const current = { A: null, B: null };
 
 const playersCache = new Map();   // seasonType -> [{id, name, attempts}]
 let playersByLabel = new Map();   // "Name (FGA)" -> player, for the datalist
 let playersByName = new Map();    // lowercase name -> player, so typing a bare name works
 
-// Stale-response guard: every shots request gets a number. Only the response to
-// the NEWEST request may render; an older one that arrives late is dropped.
-// (Picking A then quickly B: if A's response lands after B's, A is ignored.)
-let latestShotsRequest = 0;
+// Stale-response guard: every load gets a number; only the NEWEST may render.
+// A and B are fetched together under ONE number, so both courts and the table
+// always come from the same request (picking quickly can't mix old and new).
+let latestRequest = 0;
 let latestPlayersRequest = 0;
 
+// ---------- panels ----------
+// Each court panel has the same parts; panel B is shown only in compare mode.
+function makePanel(id) {
+  const root = document.getElementById(id);
+  const svg = d3.select(root.querySelector(".court-svg"));
+  // Marks first, court second: SVG paints in document order, so the court lines
+  // sit ON TOP of the marks. The court has pointer-events: none (style.css).
+  const layer = svg.append("g").attr("class", "shots");
+  drawCourt(svg);
+  return {
+    root,
+    layer,
+    wrap: root.querySelector(".chart-wrap"),
+    status: root.querySelector(".status"),
+    title: root.querySelector(".chart-title"),
+    legend: root.querySelector(".legend"),
+  };
+}
+const panels = { A: makePanel("panel-a"), B: makePanel("panel-b") };
+const activeSlots = () => (state.compare ? ["A", "B"] : ["A"]);
+
 // ---------- DOM ----------
-const svg = d3.select("#court");
-const chartWrap = document.getElementById("chart-wrap");
-const statusEl = document.getElementById("status");
-const titleEl = document.getElementById("chart-title");
-const legendEl = document.getElementById("legend");
-const input = document.getElementById("player-input");
+const layoutEl = document.getElementById("layout");
+const inputA = document.getElementById("player-input");
+const inputB = document.getElementById("player-b-input");
+const playerBField = document.getElementById("player-b-field");
+const playerALabel = document.getElementById("player-a-label");
+const compareToggle = document.getElementById("compare-toggle");
 const datalist = document.getElementById("player-list");
 const tooltip = document.getElementById("tooltip");
 const zoneTableEl = document.getElementById("zone-table");
 
-// Dots first, court second: SVG paints in document order, so the court lines sit
-// ON TOP of the dots and the rim/restricted area stay visible in dense areas.
-// The court has pointer-events: none (style.css), so hovers still reach the dots.
-const shotsLayer = svg.append("g").attr("class", "shots");
-drawCourt(svg);
-
-// ---------- status overlay ----------
-function showLoading(text) {
-  chartWrap.classList.add("is-loading");
-  zoneTableEl.classList.add("is-loading");
-  statusEl.className = "status";
-  statusEl.innerHTML = `<span class="spinner" aria-hidden="true"></span>${text}`;
-  statusEl.hidden = false;
+// ---------- status overlay (per panel) ----------
+function showLoading(p, text) {
+  p.wrap.classList.add("is-loading");
+  p.status.className = "status";
+  p.status.innerHTML = `<span class="spinner" aria-hidden="true"></span>${text}`;
+  p.status.hidden = false;
 }
 
-function showMessage(text) {
-  chartWrap.classList.remove("is-loading");
-  zoneTableEl.classList.remove("is-loading");
-  statusEl.className = "status";
-  statusEl.textContent = text;
-  statusEl.hidden = false;
+function showMessage(p, text) {
+  p.wrap.classList.remove("is-loading");
+  p.status.className = "status";
+  p.status.textContent = text;
+  p.status.hidden = false;
 }
 
-function showError(text, retry) {
-  chartWrap.classList.remove("is-loading");
-  zoneTableEl.classList.remove("is-loading");
-  statusEl.className = "status error";
-  statusEl.innerHTML = "";
-  statusEl.append(text);
+function showError(p, text, retry) {
+  p.wrap.classList.remove("is-loading");
+  p.status.className = "status error";
+  p.status.innerHTML = "";
+  p.status.append(text);
   const button = document.createElement("button");
   button.textContent = "Try again";
   button.addEventListener("click", retry);
-  statusEl.append(document.createElement("br"), button);
-  statusEl.hidden = false;
+  p.status.append(document.createElement("br"), button);
+  p.status.hidden = false;
 }
 
-function hideStatus() {
-  chartWrap.classList.remove("is-loading");
-  zoneTableEl.classList.remove("is-loading");
-  statusEl.hidden = true;
+function hideStatus(p) {
+  p.wrap.classList.remove("is-loading");
+  p.status.hidden = true;
 }
 
 const FRIENDLY_ERROR =
@@ -108,82 +122,125 @@ async function loadPlayers() {
   datalist.replaceChildren(
     ...players.map((p) => Object.assign(document.createElement("option"), { value: label(p) }))
   );
-  syncInput();
+  syncInput(inputA, state.playerA);
+  syncInput(inputB, state.playerB);
 }
 
-/** Show the current player in the input, with FGA if they're in this list. */
-function syncInput() {
-  if (!state.player) return;
-  const entry = playersByName.get(state.player.name.toLowerCase());
-  input.value = entry && entry.id === state.player.id ? label(entry) : state.player.name;
+/** Show a player in an input, with FGA if they're in the current list. */
+function syncInput(input, player) {
+  if (!player) return;
+  const entry = playersByName.get(player.name.toLowerCase());
+  input.value = entry && entry.id === player.id ? label(entry) : player.name;
 }
 
-// ---------- shots + zones ----------
-// Both requests run in parallel under ONE request number, so the chart and the
-// table always describe the same player: a stale pair is dropped together.
-async function loadShots() {
-  const requestId = ++latestShotsRequest;
-  const { player, season, seasonType } = state;
-  state.highlightZone = null;                               // new player/season: start clean
-  titleEl.textContent = `${player.name} · ${SEASON_TYPE_LABEL[seasonType]} ${season}`;
-  showLoading(`Loading ${player.name}…`);
+// ---------- load: shots + zones for every active slot ----------
+async function load() {
+  const requestId = ++latestRequest;
+  const { season, seasonType } = state;
+  state.highlightZone = null;                               // new players/season: start clean
+  const slots = activeSlots().filter((s) => playerFor(s));  // B may not be picked yet
 
-  let data, zones;
+  for (const s of activeSlots()) {
+    const p = panels[s];
+    const player = playerFor(s);
+    if (!player) {                                          // compare on, B not chosen
+      current.B = null;
+      clearDots(p.layer);
+      p.legend.replaceChildren();
+      p.title.textContent = "Player B";
+      showMessage(p, "Pick a player to compare.");
+      continue;
+    }
+    p.title.textContent = `${player.name} · ${SEASON_TYPE_LABEL[seasonType]} ${season}`;
+    showLoading(p, `Loading ${player.name}…`);
+  }
+  zoneTableEl.classList.add("is-loading");
+
+  let results;
   try {
-    [data, zones] = await Promise.all([
-      getShots(player.id, season, seasonType),
-      getZones(player.id, season, seasonType),
-    ]);
+    // One flat Promise.all: [shotsA, zonesA, shotsB, zonesB] (B only if active).
+    const flat = await Promise.all(slots.flatMap((s) => [
+      getShots(playerFor(s).id, season, seasonType),
+      getZones(playerFor(s).id, season, seasonType),
+    ]));
+    results = Object.fromEntries(slots.map((s, i) => [s, { shots: flat[2 * i], zones: flat[2 * i + 1] }]));
   } catch (err) {
-    if (requestId !== latestShotsRequest) return;           // a newer request owns the screen
+    if (requestId !== latestRequest) return;                // a newer request owns the screen
     console.error(err);
-    showError(FRIENDLY_ERROR, loadShots);
+    for (const s of slots) showError(panels[s], FRIENDLY_ERROR, load);
+    zoneTableEl.classList.remove("is-loading");
     return;
   }
-  if (requestId !== latestShotsRequest) return;             // stale: user picked someone else
+  if (requestId !== latestRequest) return;                  // stale: user changed something
 
-  renderZoneTable(zoneTableEl, zones);                      // shows 0s and dashes when empty
-
-  current = data.shots.length ? data : null;
-  if (!current) {
-    clearDots(shotsLayer);
-    legendEl.replaceChildren();
-    const when = seasonType === "playoffs" ? "playoff" : "regular-season";
-    showMessage(`${player.name} has no ${when} shots in ${season}.`);
-    return;
-  }
-
-  renderChart();
-  hideStatus();
+  for (const s of slots) current[s] = results[s];
+  renderAll();
 }
 
-/** Draw `current` in the current mode, then re-apply any highlight. Cheap: no network. */
-function renderChart() {
-  if (!current) return;
-  if (state.mode === "hex") {
-    const info = drawHexbin(shotsLayer, current.shots, current.league_fg_by_zone, state.minHexShots);
-    renderHexLegend(info);
+const playerFor = (slot) => (slot === "A" ? state.playerA : state.playerB);
+
+// ---------- render (no network) ----------
+function renderAll() {
+  renderTable();
+  renderCharts();
+}
+
+function renderTable() {
+  zoneTableEl.classList.remove("is-loading");
+  const a = current.A;
+  const b = state.compare ? current.B : null;
+  if (!a) return;
+  if (b) {
+    renderCompareTable(zoneTableEl, a.zones, b.zones, state.playerA.name, state.playerB.name);
   } else {
-    renderDotLegend(drawDots(shotsLayer, current.shots));
+    renderZoneTable(zoneTableEl, a.zones);                  // shows 0s and dashes when empty
   }
-  applyHighlight(shotsLayer, state.highlightZone);
+  markSelectedRow(zoneTableEl, state.highlightZone);
 }
 
-// ---------- zone highlight ----------
-// The only place highlightZone changes (besides the reset in loadShots).
-function setHighlight(zone) {
-  state.highlightZone = zone;
-  markSelectedRow(zoneTableEl, zone);
-  renderChart();                     // redraws marks + legend note; ends with applyHighlight
+/** Draw every active court in the current mode, with shared scales. */
+function renderCharts() {
+  const slots = activeSlots().filter((s) => current[s] && playerFor(s));
+
+  // Hexbin: bin every court first, then ONE size scale from all bins pooled, so
+  // equal shot counts draw at equal sizes on both courts. (Color is already
+  // shared: a fixed ±FG_DIFF_CLAMP diverging scale.)
+  let binsBySlot = {};
+  let sizeMax = 1;
+  if (state.mode === "hex") {
+    for (const s of slots) {
+      binsBySlot[s] = binShots(current[s].shots.shots, current[s].shots.league_fg_by_zone, state.minHexShots);
+    }
+    sizeMax = hexSizeMax(Object.values(binsBySlot));
+  }
+
+  for (const s of slots) {
+    const p = panels[s];
+    const { shots } = current[s].shots;
+    if (shots.length === 0) {
+      clearDots(p.layer);
+      p.legend.replaceChildren();
+      const when = state.seasonType === "playoffs" ? "playoff" : "regular-season";
+      showMessage(p, `${playerFor(s).name} has no ${when} shots in ${state.season}.`);
+      continue;
+    }
+    if (state.mode === "hex") {
+      renderHexLegend(p, drawHexbin(p.layer, binsBySlot[s], sizeMax));
+    } else {
+      renderDotLegend(p, drawDots(p.layer, shots));
+    }
+    applyHighlight(p.layer, state.highlightZone);
+    hideStatus(p);
+  }
 }
 
 const highlightNote = () => state.highlightZone
   ? `<span class="legend-note">Highlighting ${state.highlightZone} · Esc to clear</span>`
   : "";
 
-function renderDotLegend({ made, attempts, hiddenBackcourt }) {
+function renderDotLegend(p, { made, attempts, hiddenBackcourt }) {
   const pct = ((made / attempts) * 100).toFixed(1);
-  legendEl.innerHTML = `
+  p.legend.innerHTML = `
     <span class="legend-item"><span class="legend-swatch made"></span>Made</span>
     <span class="legend-item"><span class="legend-swatch missed"></span>Missed</span>
     <span class="legend-total">${made} / ${attempts} made (${pct}%)</span>
@@ -191,17 +248,26 @@ function renderDotLegend({ made, attempts, hiddenBackcourt }) {
     ${highlightNote()}`;
 }
 
-function renderHexLegend({ hexes, colored }) {
+function renderHexLegend(p, { hexes, colored }) {
   const color = diffColorScale();
   const stops = [-FG_DIFF_CLAMP, 0, FG_DIFF_CLAMP].map(color).join(", ");
   const pts = FG_DIFF_CLAMP * 100;
-  legendEl.innerHTML = `
+  const shared = state.compare ? " (same scale on both courts)" : "";
+  p.legend.innerHTML = `
     <span class="legend-item">−${pts}
       <span class="legend-gradient" style="background: linear-gradient(90deg, ${stops})"></span>
       +${pts} pts FG% vs league</span>
     <span class="legend-item"><span class="legend-hex-low"></span>&lt; ${state.minHexShots} shots: not colored</span>
-    <span class="legend-note">Size = shot volume · ${colored} of ${hexes} hexes have ≥ ${state.minHexShots} shots</span>
+    <span class="legend-note">Size = shot volume${shared} · ${colored} of ${hexes} hexes have ≥ ${state.minHexShots} shots</span>
     ${highlightNote()}`;
+}
+
+// ---------- zone highlight (both courts) ----------
+// The only place highlightZone changes (besides the reset in load()).
+function setHighlight(zone) {
+  state.highlightZone = zone;
+  markSelectedRow(zoneTableEl, zone);
+  renderCharts();                    // redraws marks + legend notes; ends with applyHighlight
 }
 
 // Row click toggles that zone; clicking Totals clears. Enter/Space work too.
@@ -222,58 +288,79 @@ document.addEventListener("keydown", (event) => {
   if (event.key === "Escape" && state.highlightZone) setHighlight(null);
 });
 
-// ---------- tooltip (event delegation on the shots layer) ----------
-shotsLayer
-  .on("pointerover", (event) => {
-    const d = d3.select(event.target).datum();
-    if (!d) return;
-    tooltip.innerHTML = Array.isArray(d) ? describeHex(d) : describeShot(d);   // hex bins are arrays
-    tooltip.hidden = false;
-  })
-  .on("pointermove", (event) => {
-    tooltip.style.left = `${event.clientX + 12}px`;
-    tooltip.style.top = `${event.clientY + 12}px`;
-  })
-  .on("pointerout", () => { tooltip.hidden = true; });
-
-// ---------- controls ----------
-function selectFromInput() {
-  const value = input.value.trim();
-  const player = playersByLabel.get(value) ?? playersByName.get(value.toLowerCase());
-  if (!player || player.id === state.player?.id) return;    // not a full match yet, or no change
-  state.player = { id: player.id, name: player.name };
-  input.value = label(player);
-  loadShots();
+// ---------- tooltip (event delegation on each court's marks layer) ----------
+for (const p of Object.values(panels)) {
+  p.layer
+    .on("pointerover", (event) => {
+      const d = d3.select(event.target).datum();
+      if (!d) return;
+      tooltip.innerHTML = Array.isArray(d) ? describeHex(d) : describeShot(d);   // hex bins are arrays
+      tooltip.hidden = false;
+    })
+    .on("pointermove", (event) => {
+      tooltip.style.left = `${event.clientX + 12}px`;
+      tooltip.style.top = `${event.clientY + 12}px`;
+    })
+    .on("pointerout", () => { tooltip.hidden = true; });
 }
-input.addEventListener("input", selectFromInput);     // fires when a datalist option is picked
-input.addEventListener("change", selectFromInput);    // Enter / blur after typing a name
-// Select-all on focus so a new name can be typed immediately. When focus comes
-// from a click, the browser's mouseup right after would clear the selection,
-// so swallow that one mouseup.
-let justFocused = false;
-input.addEventListener("focus", () => {
-  input.select();
-  justFocused = true;
-});
-input.addEventListener("mouseup", (event) => {
-  if (justFocused) event.preventDefault();
-  justFocused = false;
-});
-input.addEventListener("blur", () => { justFocused = false; });
 
+// ---------- player pickers (A and B share one datalist) ----------
+function wirePicker(input, slot) {
+  const key = slot === "A" ? "playerA" : "playerB";
+  const select = () => {
+    const value = input.value.trim();
+    const player = playersByLabel.get(value) ?? playersByName.get(value.toLowerCase());
+    if (!player || player.id === state[key]?.id) return;    // not a full match yet, or no change
+    state[key] = { id: player.id, name: player.name };
+    input.value = label(player);
+    load();
+  };
+  input.addEventListener("input", select);     // fires when a datalist option is picked
+  input.addEventListener("change", select);    // Enter / blur after typing a name
+
+  // Select-all on focus so a new name can be typed immediately. When focus comes
+  // from a click, the browser's mouseup right after would clear the selection,
+  // so swallow that one mouseup.
+  let justFocused = false;
+  input.addEventListener("focus", () => { input.select(); justFocused = true; });
+  input.addEventListener("mouseup", (event) => {
+    if (justFocused) event.preventDefault();
+    justFocused = false;
+  });
+  input.addEventListener("blur", () => { justFocused = false; });
+}
+wirePicker(inputA, "A");
+wirePicker(inputB, "B");
+
+// ---------- compare toggle ----------
+compareToggle.addEventListener("change", () => {
+  state.compare = compareToggle.checked;
+  panels.B.root.hidden = !state.compare;
+  playerBField.hidden = !state.compare;
+  layoutEl.classList.toggle("compare", state.compare);
+  playerALabel.textContent = state.compare ? "Player A" : "Player";
+  if (state.compare) {
+    load();                        // fetches B (or prompts for it); A comes from the same request
+    if (!state.playerB) inputB.focus();
+  } else {
+    current.B = null;
+    renderAll();                   // back to one court + single table, no fetch needed
+  }
+});
+
+// ---------- season type, view, slider (shared by both courts) ----------
 document.querySelectorAll('input[name="season-type"]').forEach((radio) =>
   radio.addEventListener("change", async () => {
     state.seasonType = radio.value;
-    loadShots();                                       // same player, new season type
+    load();                                            // same players, new season type
     try {
       await loadPlayers();
     } catch (err) {
-      console.error(err);                              // shots error UI already covers outages
+      console.error(err);                              // the load() error UI already covers outages
     }
   })
 );
 
-// View toggle: dots ↔ hexbin. The slider only applies to the hexbin.
 const sliderField = document.getElementById("min-hex-field");
 const slider = document.getElementById("min-hex");
 const sliderValue = document.getElementById("min-hex-value");
@@ -284,22 +371,22 @@ document.querySelectorAll('input[name="mode"]').forEach((radio) =>
   radio.addEventListener("change", () => {
     state.mode = radio.value;
     sliderField.hidden = state.mode !== "hex";
-    renderChart();
+    renderCharts();
   })
 );
 
 slider.addEventListener("input", () => {
   state.minHexShots = Number(slider.value);
   sliderValue.textContent = slider.value;
-  renderChart();
+  renderCharts();
 });
 
 // Colors come from CSS variables; redraw when the OS switches light/dark.
-window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", renderChart);
+window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", renderCharts);
 
 // ---------- start ----------
 async function init() {
-  showLoading("Loading players…");
+  showLoading(panels.A, "Loading players…");
   try {
     const meta = await getMeta();
     state.season = meta.default.season;
@@ -308,14 +395,14 @@ async function init() {
     await loadPlayers();
   } catch (err) {
     console.error(err);
-    titleEl.textContent = "Shot chart";
-    showError(FRIENDLY_ERROR, init);
+    panels.A.title.textContent = "Shot chart";
+    showError(panels.A, FRIENDLY_ERROR, init);
     return;
   }
-  const curry = playersByName.get(DEFAULT_PLAYER.toLowerCase()) ?? [...playersByLabel.values()][0];
-  state.player = { id: curry.id, name: curry.name };
-  syncInput();
-  loadShots();
+  const first = playersByName.get(DEFAULT_PLAYER.toLowerCase()) ?? [...playersByLabel.values()][0];
+  state.playerA = { id: first.id, name: first.name };
+  syncInput(inputA, state.playerA);
+  load();
 }
 
 init();
