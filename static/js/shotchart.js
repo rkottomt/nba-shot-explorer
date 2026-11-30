@@ -1,7 +1,7 @@
 // Shot marks drawn under the court lines: dots (one per shot) or hexbins.
 import { x, y } from "./court.js";
 import { expectedFg } from "./stats.js";
-import { HEX_RADIUS, FG_DIFF_CLAMP, SIZE_CAP_PERCENTILE } from "./constants.js";
+import { HEX_RADIUS, FG_DIFF_CLAMP, SIZE_CAP_PERCENTILE, ZONE_COLOR_VAR } from "./constants.js";
 
 const d3 = window.d3;
 const DOT_RADIUS = 3;
@@ -76,6 +76,12 @@ export function drawHexbin(layer, shots, leagueFg, minShots) {
     bin.diff = bin.expected == null ? null : bin.actual - bin.expected;
     bin.colored = bin.length >= minShots && bin.diff != null;
     bin.minShots = minShots;                              // for the tooltip text
+
+    // Which zone(s) own this hex, for highlighting: every zone with the top shot
+    // count. Usually that's the single majority zone; an exact tie (e.g. 3 RA +
+    // 3 paint) lists both, so the hex lights up for either and is never orphaned.
+    bin.zoneCounts = d3.rollups(bin, (v) => v.length, (s) => s.zone).sort((a, b) => b[1] - a[1]);
+    bin.leaders = bin.zoneCounts.filter(([, n]) => n === bin.zoneCounts[0][1]).map(([z]) => z);
   }
 
   // Size domain tops out at the SIZE_CAP_PERCENTILE hex, not the max: otherwise
@@ -107,9 +113,31 @@ export function drawHexbin(layer, shots, leagueFg, minShots) {
 export function describeHex(b) {
   const pct = (v) => `${(v * 100).toFixed(1)}%`;
   const head = `${b.length} shot${b.length === 1 ? "" : "s"} · ${b.makes} made (${pct(b.actual)})`;
-  if (!b.colored) return `${head}<br>&lt; ${b.minShots} shots: not colored`;
+  // Straddling hexes list their zones, e.g. "Restricted Area 30 · In The Paint (Non-RA) 18".
+  const zones = b.zoneCounts.length > 1
+    ? `<br>${b.zoneCounts.map(([z, n]) => `${z} ${n}`).join(" · ")}`
+    : `<br>${b.zoneCounts[0][0]}`;
+  if (!b.colored) return `${head}${zones}<br>&lt; ${b.minShots} shots: not colored`;
   const pts = (b.diff * 100).toFixed(1);
-  return `${head}<br>Expected ${pct(b.expected)} · ${b.diff >= 0 ? "+" : ""}${pts} pts vs league`;
+  return `${head}${zones}<br>Expected ${pct(b.expected)} · ${b.diff >= 0 ? "+" : ""}${pts} pts vs league`;
+}
+
+// ---------- zone highlight ----------
+
+/**
+ * Highlight one zone's marks (or clear with zone = null). Works for both modes:
+ * - dots in the zone take the zone color (filled = made, outline = missed, as before)
+ * - hexes owned by the zone (see bin.leaders) get a thick zone-colored outline,
+ *   keeping their FG% fill
+ * - everything else is dimmed.
+ * Only CSS classes change, so style.css handles the colors and the 200ms fade.
+ */
+export function applyHighlight(layer, zone) {
+  layer
+    .classed("has-highlight", zone != null)
+    .style("--hl", zone ? `var(${ZONE_COLOR_VAR[zone]})` : null);   // inherited by every mark
+  layer.selectAll("circle.shot").classed("in-zone", (d) => zone != null && d.zone === zone);
+  layer.selectAll("path.hex").classed("in-zone", (b) => zone != null && b.leaders.includes(zone));
 }
 
 /** Text for the hover tooltip on one shot. */

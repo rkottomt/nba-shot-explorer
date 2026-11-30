@@ -28,6 +28,22 @@ export const HEX_RADIUS = 20;
 // huge rim hex can't shrink the rest (Curry: 3 of 31 colored hexes capped vs 16 at p90).
 export const SIZE_CAP_PERCENTILE = 0.98;
 
+// ---------- zone colors ----------
+// One CSS variable per zone (light + dark steps in style.css). Used by the zone
+// table swatches and the court highlight, so both always match.
+// Both corner threes share violet: mirror images of the same shot on opposite
+// sides of the court; the row label tells them apart. Green, orange and red are
+// NOT used: they already mean made / missed / below league.
+export const ZONE_COLOR_VAR = {
+  "Restricted Area": "--zone-ra",
+  "In The Paint (Non-RA)": "--zone-paint",
+  "Mid-Range": "--zone-mid",
+  "Left Corner 3": "--zone-corner",
+  "Right Corner 3": "--zone-corner",
+  "Above the Break 3": "--zone-atb",
+  "Backcourt": "--zone-backcourt",
+};
+
 // ---------- color thresholds ----------
 // Hexbin color: FG% minus expected FG%, clamped to ±10 percentage points.
 export const FG_DIFF_CLAMP = 0.10;

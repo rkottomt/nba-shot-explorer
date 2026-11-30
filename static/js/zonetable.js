@@ -1,23 +1,6 @@
 // Zone breakdown table: one row per zone in court order, plus a Totals row.
 // ± uses the same blue (above) / red (below) as the hexbin, so the two views agree.
-import { DEAD_ZONE, MIN_SAMPLE } from "./constants.js";
-
-// One color per zone, defined as CSS variables in style.css (with dark-mode steps),
-// so the court highlight in step 12 can reuse the exact same colors.
-// Both corner threes share violet: they're mirror images of the same shot, on
-// opposite sides of the court, and the row label tells them apart. Green, orange
-// and red are NOT used: they already mean made / missed / below league.
-// (Blue is the "above league" pole in the hexbin but is also Restricted Area here;
-// the two never appear together: zone colors are for rows / highlighting only.)
-export const ZONE_COLOR_VAR = {
-  "Restricted Area": "--zone-ra",
-  "In The Paint (Non-RA)": "--zone-paint",
-  "Mid-Range": "--zone-mid",
-  "Left Corner 3": "--zone-corner",
-  "Right Corner 3": "--zone-corner",
-  "Above the Break 3": "--zone-atb",
-  "Backcourt": "--zone-backcourt",
-};
+import { DEAD_ZONE, MIN_SAMPLE, ZONE_COLOR_VAR } from "./constants.js";
 
 // Not shown as a row: NBA's data keeps made end-of-period heaves but almost no
 // missed ones (17 of 20 buzzer heaves "made"), so Backcourt FG%/PPS are inflated.
@@ -54,7 +37,8 @@ function diffCell(diff, attempts) {
 function row(z) {
   const swatch = `<span class="zone-swatch" style="background: var(${ZONE_COLOR_VAR[z.zone]})"></span>`;
   return `
-    <tr data-zone="${z.zone}">
+    <tr data-zone="${z.zone}" tabindex="0" aria-pressed="false"
+        title="Click to highlight ${z.zone} on the court">
       <th scope="row">${swatch}${z.zone}</th>
       <td class="num">${z.attempts}</td>
       <td class="num">${z.attempts ? pct(z.fg_pct) : DASH}</td>
@@ -62,6 +46,15 @@ function row(z) {
       <td class="num muted">${num(z.league_pps)}</td>
       ${diffCell(z.pps_diff, z.attempts)}
     </tr>`;
+}
+
+/** Mark the row for `zone` as selected (null clears). Called by main.js. */
+export function markSelectedRow(container, zone) {
+  for (const tr of container.querySelectorAll("tbody tr[data-zone]")) {
+    const on = tr.dataset.zone === zone;
+    tr.classList.toggle("selected", on);
+    tr.setAttribute("aria-pressed", String(on));
+  }
 }
 
 /** Render the /api/zones response into `container` (replaces its contents). */
@@ -90,7 +83,7 @@ export function renderZoneTable(container, data) {
       </thead>
       <tbody>${shown.map(row).join("")}</tbody>
       <tfoot>
-        <tr>
+        <tr class="totals-row">
           <th scope="row">Totals</th>
           <td class="num">${t.attempts}</td>
           <td class="num">${pct(totalFg)}</td>
@@ -101,6 +94,7 @@ export function renderZoneTable(container, data) {
       </tfoot>
     </table>
     <ul class="table-notes">
+      <li>Click a zone to highlight it on the court; click again or press Esc to clear.</li>
       <li>PPS = field-goal points ÷ attempts (no free throws). ± is colored only beyond ±${DEAD_ZONE}.</li>
       ${anyLowSample ? `<li><span class="low-marker">*</span> Fewer than ${MIN_SAMPLE} attempts: ± is faded, treat it with caution.</li>` : ""}
       <li>Backcourt not listed: NBA's data keeps made end-of-quarter heaves but almost none of the misses,

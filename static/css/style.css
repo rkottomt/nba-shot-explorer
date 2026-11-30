@@ -25,6 +25,8 @@
   --div-mid: #f0efec;
   --div-above: #2a78d6;
   --hex-ring: rgba(11, 11, 11, 0.18);
+  --row-hover: rgba(11, 11, 11, 0.04);
+  --row-selected: rgba(11, 11, 11, 0.08);
   color-scheme: light;
 }
 
@@ -53,6 +55,8 @@
     --div-mid: #383835;
     --div-above: #3987e5;
     --hex-ring: rgba(255, 255, 255, 0.18);
+    --row-hover: rgba(255, 255, 255, 0.05);
+    --row-selected: rgba(255, 255, 255, 0.10);
     color-scheme: dark;
   }
 }
@@ -92,6 +96,14 @@ body {
 }
 .zone-table tbody tr + tr th, .zone-table tbody tr + tr td { border-top: 1px solid var(--border); }
 .zone-table tbody th { font-weight: 500; }
+/* Clickable rows: hover, keyboard focus, selected. */
+.zone-table tbody tr { cursor: pointer; }
+.zone-table tbody tr:hover { background: var(--row-hover); }
+.zone-table tbody tr:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.zone-table tbody tr.selected { background: var(--row-selected); }
+.zone-table tbody tr.selected th { font-weight: 700; }
+.zone-table tbody tr.selected .zone-swatch { box-shadow: 0 0 0 2px var(--surface), 0 0 0 3.5px var(--ink-2); }
+.zone-table .totals-row { cursor: pointer; }
 .zone-table tfoot th, .zone-table tfoot td { font-weight: 700; border-top: 2px solid var(--court-line); }
 .zone-table .num { text-align: right; font-variant-numeric: tabular-nums; }
 .zone-table .muted { color: var(--muted); }
@@ -182,6 +194,18 @@ h2 { margin: 0; font-size: 1.05rem; }
   opacity: 0.25;            /* quiet: there, but not competing with colored hexes */
 }
 .hex.low:hover { opacity: 1; }
+
+/* ---------- zone highlight (step 12) ----------
+   .shots.has-highlight is set by applyHighlight(); --hl is the zone's color. */
+.shot, .hex { transition: opacity 200ms, fill 200ms, stroke 200ms; }
+.shots.has-highlight .shot:not(.in-zone),
+.shots.has-highlight .hex:not(.in-zone) { opacity: 0.08; }
+.shots.has-highlight .shot.in-zone { opacity: 0.9; }
+.shots.has-highlight .shot.made.in-zone { fill: var(--hl); }
+.shots.has-highlight .shot.missed.in-zone { stroke: var(--hl); }
+.shots.has-highlight .hex.in-zone { opacity: 1; stroke: var(--hl); stroke-width: 2.5; }
+.shots.has-highlight .hex.low.in-zone { opacity: 0.9; stroke-dasharray: 3 2; }
+@media (prefers-reduced-motion: reduce) { .shot, .hex { transition: none; } }
 
 .chart-wrap.is-loading .shots { opacity: 0.25; transition: opacity 150ms; }
 

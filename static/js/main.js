@@ -2,9 +2,9 @@
 import { getMeta, getPlayers, getShots, getZones } from "./api.js";
 import { drawCourt } from "./court.js";
 import {
-  drawDots, drawHexbin, clearDots, describeShot, describeHex, diffColorScale,
+  drawDots, drawHexbin, clearDots, describeShot, describeHex, diffColorScale, applyHighlight,
 } from "./shotchart.js";
-import { renderZoneTable } from "./zonetable.js";
+import { renderZoneTable, markSelectedRow } from "./zonetable.js";
 import { MIN_HEX_SHOTS, MIN_HEX_SHOTS_RANGE, FG_DIFF_CLAMP } from "./constants.js";
 
 const d3 = window.d3;
@@ -18,6 +18,7 @@ const state = {
   player: null,              // { id, name }
   mode: "dots",              // "dots" | "hex"
   minHexShots: MIN_HEX_SHOTS,
+  highlightZone: null,       // zone name picked in the table, or null
 };
 
 // The last /api/shots response that was drawn. Switching mode or moving the
@@ -123,6 +124,7 @@ function syncInput() {
 async function loadShots() {
   const requestId = ++latestShotsRequest;
   const { player, season, seasonType } = state;
+  state.highlightZone = null;                               // new player/season: start clean
   titleEl.textContent = `${player.name} · ${SEASON_TYPE_LABEL[seasonType]} ${season}`;
   showLoading(`Loading ${player.name}…`);
 
@@ -155,7 +157,7 @@ async function loadShots() {
   hideStatus();
 }
 
-/** Draw `current` in the current mode. Cheap: no network. */
+/** Draw `current` in the current mode, then re-apply any highlight. Cheap: no network. */
 function renderChart() {
   if (!current) return;
   if (state.mode === "hex") {
@@ -164,7 +166,20 @@ function renderChart() {
   } else {
     renderDotLegend(drawDots(shotsLayer, current.shots));
   }
+  applyHighlight(shotsLayer, state.highlightZone);
 }
+
+// ---------- zone highlight ----------
+// The only place highlightZone changes (besides the reset in loadShots).
+function setHighlight(zone) {
+  state.highlightZone = zone;
+  markSelectedRow(zoneTableEl, zone);
+  renderChart();                     // redraws marks + legend note; ends with applyHighlight
+}
+
+const highlightNote = () => state.highlightZone
+  ? `<span class="legend-note">Highlighting ${state.highlightZone} · Esc to clear</span>`
+  : "";
 
 function renderDotLegend({ made, attempts, hiddenBackcourt }) {
   const pct = ((made / attempts) * 100).toFixed(1);
@@ -172,7 +187,8 @@ function renderDotLegend({ made, attempts, hiddenBackcourt }) {
     <span class="legend-item"><span class="legend-swatch made"></span>Made</span>
     <span class="legend-item"><span class="legend-swatch missed"></span>Missed</span>
     <span class="legend-total">${made} / ${attempts} made (${pct}%)</span>
-    ${hiddenBackcourt ? `<span class="legend-note">${hiddenBackcourt} backcourt not shown</span>` : ""}`;
+    ${hiddenBackcourt ? `<span class="legend-note">${hiddenBackcourt} backcourt not shown</span>` : ""}
+    ${highlightNote()}`;
 }
 
 function renderHexLegend({ hexes, colored }) {
@@ -184,8 +200,27 @@ function renderHexLegend({ hexes, colored }) {
       <span class="legend-gradient" style="background: linear-gradient(90deg, ${stops})"></span>
       +${pts} pts FG% vs league</span>
     <span class="legend-item"><span class="legend-hex-low"></span>&lt; ${state.minHexShots} shots: not colored</span>
-    <span class="legend-note">Size = shot volume · ${colored} of ${hexes} hexes have ≥ ${state.minHexShots} shots</span>`;
+    <span class="legend-note">Size = shot volume · ${colored} of ${hexes} hexes have ≥ ${state.minHexShots} shots</span>
+    ${highlightNote()}`;
 }
+
+// Row click toggles that zone; clicking Totals clears. Enter/Space work too.
+zoneTableEl.addEventListener("click", (event) => {
+  const tr = event.target.closest("tr");
+  if (!tr) return;
+  if (tr.classList.contains("totals-row")) return setHighlight(null);
+  const zone = tr.dataset.zone;
+  if (zone) setHighlight(state.highlightZone === zone ? null : zone);
+});
+zoneTableEl.addEventListener("keydown", (event) => {
+  if ((event.key === "Enter" || event.key === " ") && event.target.matches("tr[data-zone]")) {
+    event.preventDefault();                                 // Space would scroll the page
+    event.target.click();
+  }
+});
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && state.highlightZone) setHighlight(null);
+});
 
 // ---------- tooltip (event delegation on the shots layer) ----------
 shotsLayer
