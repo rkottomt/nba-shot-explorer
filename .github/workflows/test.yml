@@ -1,0 +1,19 @@
+name: tests
+
+on: [push, pull_request]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7           # includes data/shots.db (committed)
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version-file: .python-version   # same version Render uses
+
+      # Only what the app and tests need: no nba_api, no pandas.
+      # This proves nothing at runtime depends on NBA.com.
+      - run: pip install flask pytest
+
+      - run: pytest -v

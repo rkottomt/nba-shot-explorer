@@ -400,11 +400,11 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version-file: .python-version
-      - run: pip install -r requirements.txt pytest
+      - run: pip install flask pytest
       - run: pytest -v
 ```
 - `v7` is the current major version of both actions (checked against their GitHub releases pages, Nov 2026).
-- CI installs **only** Flask, gunicorn, and pytest, not nba_api. That proves the tests and app never depend on NBA.com.
+- CI installs **only** Flask and pytest: no nba_api, no pandas. That proves the tests and app never depend on NBA.com. `shots.db` is committed, so the agreement test runs in CI too (all 40 tests). Its `skipif` only applies to a checkout without the DB.
 
 ---
 
