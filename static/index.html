@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>NBA Shot Chart Explorer</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <header class="site-header">
+    <h1>NBA Shot Chart Explorer</h1>
+    <p class="subtitle"><span id="season-label">2025-26</span> season · shot data from NBA.com</p>
+  </header>
+
+  <section class="controls" aria-label="Chart controls">
+    <label class="field">
+      <span class="field-label">Player</span>
+      <input id="player-input" list="player-list" placeholder="Search players…"
+             autocomplete="off" spellcheck="false">
+      <datalist id="player-list"></datalist>
+    </label>
+
+    <fieldset class="toggle">
+      <legend class="field-label">Season type</legend>
+      <label><input type="radio" name="season-type" value="regular" checked><span>Regular season</span></label>
+      <label><input type="radio" name="season-type" value="playoffs"><span>Playoffs</span></label>
+    </fieldset>
+  </section>
+
+  <main class="layout">
+    <section class="panel chart-panel">
+      <div class="panel-head">
+        <h2 id="chart-title">Loading…</h2>
+        <div id="legend" class="legend" aria-live="polite"></div>
+      </div>
+
+      <div id="chart-wrap" class="chart-wrap">
+        <svg id="court" viewBox="0 0 500 470" role="img" aria-label="Half-court shot chart"></svg>
+        <div id="status" class="status" role="status" hidden></div>
+      </div>
+    </section>
+
+    <!-- Zone table goes here in step 9 (zonetable.js). -->
+    <aside id="zone-panel" class="panel side-panel" aria-label="Zone breakdown">
+      <h2>Zone breakdown</h2>
+      <p class="placeholder">Points per shot by zone vs. league average — coming next.</p>
+    </aside>
+  </main>
+
+  <div id="tooltip" class="tooltip" hidden></div>
+
+  <!-- D3 as a global (window.d3); our own code is ES modules. -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.9.0/d3.min.js"></script>
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>

@@ -145,3 +145,16 @@ def test_unknown_player_is_404(client, endpoint):
     r = client.get(f"/api/{endpoint}?player_id={UNKNOWN_ID}")
     assert r.status_code == 404
     assert "error" in r.get_json()
+
+
+# ---------- frontend ----------
+
+def test_index_served(client):
+    r = client.get("/")
+    assert r.status_code == 200
+    assert b"NBA Shot Chart Explorer" in r.data
+
+
+@pytest.mark.parametrize("path", ["/css/style.css", "/js/main.js", "/js/court.js"])
+def test_static_files_served(client, path):
+    assert client.get(path).status_code == 200

@@ -1,0 +1,144 @@
+/* ---------- tokens (light) ---------- */
+:root {
+  --page: #f9f9f7;
+  --surface: #fcfcfb;
+  --ink: #0b0b0b;
+  --ink-2: #52514e;
+  --muted: #898781;
+  --border: rgba(11, 11, 11, 0.10);
+  --court-line: #b9b8ae;
+  --made: #008300;          /* made shot: filled */
+  --missed: #eb6834;        /* missed shot: outline only */
+  --focus: #2563eb;
+  color-scheme: light;
+}
+
+/* ---------- tokens (dark): own steps, not an automatic flip ---------- */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --page: #0d0d0d;
+    --surface: #1a1a19;
+    --ink: #f0efec;
+    --ink-2: #c3c2b7;
+    --muted: #898781;
+    --border: rgba(255, 255, 255, 0.10);
+    --court-line: #4a4945;
+    --made: #0ca30c;
+    --missed: #d95926;
+    --focus: #60a5fa;
+    color-scheme: dark;
+  }
+}
+
+/* ---------- base ---------- */
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  padding: 0 16px 32px;
+  background: var(--page);
+  color: var(--ink);
+  font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+.site-header, .controls, .layout { max-width: 1120px; margin-inline: auto; }
+
+/* ---------- layout: court + zone table ---------- */
+/* Narrow screens: one column (court, then table). Wide: table to the right. */
+.layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-items: start; }
+@media (min-width: 960px) {
+  .layout { grid-template-columns: minmax(0, 3fr) minmax(300px, 2fr); }
+}
+.side-panel h2 { margin-bottom: 8px; }
+.placeholder { margin: 0; color: var(--muted); font-size: 0.9rem; }
+
+.site-header { padding: 24px 0 8px; }
+h1 { margin: 0; font-size: 1.5rem; letter-spacing: -0.01em; }
+.subtitle { margin: 2px 0 0; color: var(--ink-2); }
+
+/* ---------- controls ---------- */
+.controls {
+  display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-end;
+  padding: 12px 0 16px;
+}
+.field { display: flex; flex-direction: column; gap: 4px; flex: 1 1 260px; }
+.field-label { font-size: 0.8rem; color: var(--ink-2); font-weight: 600; }
+#player-input {
+  font: inherit; padding: 8px 10px; border-radius: 8px;
+  border: 1px solid var(--border); background: var(--surface); color: var(--ink);
+}
+#player-input:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+
+.toggle { border: 0; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: 4px; }
+.toggle legend { padding: 0; margin-bottom: 4px; width: 100%; }
+.toggle label { cursor: pointer; }
+.toggle input { position: absolute; opacity: 0; pointer-events: none; }
+.toggle span {
+  display: inline-block; padding: 7px 12px; border-radius: 8px;
+  border: 1px solid var(--border); background: var(--surface); color: var(--ink-2);
+}
+.toggle input:checked + span { background: var(--ink); color: var(--surface); border-color: var(--ink); }
+.toggle input:focus-visible + span { outline: 2px solid var(--focus); outline-offset: 1px; }
+
+/* ---------- panel ---------- */
+.panel {
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: 12px; padding: 16px;
+}
+.panel-head {
+  display: flex; flex-wrap: wrap; justify-content: space-between;
+  align-items: baseline; gap: 8px 16px; margin-bottom: 8px;
+}
+h2 { margin: 0; font-size: 1.05rem; }
+
+.legend { display: flex; flex-wrap: wrap; gap: 4px 14px; color: var(--ink-2); font-size: 0.85rem; }
+.legend-item { display: inline-flex; align-items: center; gap: 6px; }
+.legend-swatch { width: 10px; height: 10px; border-radius: 50%; }
+.legend-swatch.made { background: var(--made); }
+.legend-swatch.missed { border: 1.5px solid var(--missed); }
+.legend-total { color: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums; }
+.legend-note { color: var(--muted); }
+
+/* ---------- chart ---------- */
+.chart-wrap { position: relative; }
+#court { display: block; width: 100%; height: auto; }   /* viewBox scales it to the container */
+
+/* Court is drawn above the dots; it must never block hovers on them. */
+.court { pointer-events: none; }
+.court path, .court circle { fill: none; stroke: var(--court-line); stroke-width: 1.5; }
+.court .dashed { stroke-dasharray: 6 5; }
+
+/* 0.6 opacity: overlapping dots darken, so shot density (e.g. at the rim) shows. */
+.shot { cursor: default; opacity: 0.6; }
+.shot.made { fill: var(--made); stroke: var(--surface); stroke-width: 0.75; }
+.shot.missed { fill: none; stroke: var(--missed); stroke-width: 1.2; pointer-events: all; }
+.shot:hover { opacity: 1; stroke: var(--ink); stroke-width: 1.5; }
+
+.chart-wrap.is-loading .shots { opacity: 0.25; transition: opacity 150ms; }
+
+/* status overlay: loading / empty / error, drawn over the (still visible) court */
+.status {
+  position: absolute; left: 50%; top: 42%; transform: translate(-50%, -50%);
+  max-width: min(90%, 360px); padding: 12px 16px; text-align: center;
+  background: var(--surface); border: 1px solid var(--border); border-radius: 10px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.08); color: var(--ink-2);
+}
+.status[hidden] { display: none; }
+.status.error { color: var(--ink); }
+.status button {
+  margin-top: 8px; font: inherit; padding: 6px 14px; border-radius: 8px; cursor: pointer;
+  border: 1px solid var(--border); background: var(--ink); color: var(--surface);
+}
+.spinner {
+  display: inline-block; width: 14px; height: 14px; margin-right: 8px; vertical-align: -2px;
+  border: 2px solid var(--court-line); border-top-color: var(--ink-2); border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .spinner { animation: none; } }
+
+/* ---------- tooltip ---------- */
+.tooltip {
+  position: fixed; z-index: 10; pointer-events: none;
+  padding: 6px 10px; border-radius: 8px; font-size: 0.82rem; line-height: 1.35;
+  background: var(--ink); color: var(--surface); white-space: nowrap;
+}
+.tooltip[hidden] { display: none; }
