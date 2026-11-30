@@ -10,6 +10,15 @@
   --made: #008300;          /* made shot: filled */
   --missed: #eb6834;        /* missed shot: outline only */
   --focus: #2563eb;
+  --above: #006300;         /* ± text: above league */
+  --below: #b42828;         /* ± text: below league */
+  /* zone colors (validated categorical slots; green/orange/red avoided on purpose) */
+  --zone-ra: #2a78d6;
+  --zone-paint: #1baf7a;
+  --zone-mid: #eda100;
+  --zone-corner: #6250d6;
+  --zone-atb: #e87ba4;
+  --zone-backcourt: #b9b8ae;
   color-scheme: light;
 }
 
@@ -26,6 +35,14 @@
     --made: #0ca30c;
     --missed: #d95926;
     --focus: #60a5fa;
+    --above: #0ca30c;
+    --below: #f07b7b;
+    --zone-ra: #3987e5;
+    --zone-paint: #199e70;
+    --zone-mid: #c98500;
+    --zone-corner: #9085e9;
+    --zone-atb: #d55181;
+    --zone-backcourt: #4a4945;
     color-scheme: dark;
   }
 }
@@ -48,7 +65,36 @@ body {
   .layout { grid-template-columns: minmax(0, 3fr) minmax(300px, 2fr); }
 }
 .side-panel h2 { margin-bottom: 8px; }
-.placeholder { margin: 0; color: var(--muted); font-size: 0.9rem; }
+
+/* ---------- zone table ---------- */
+.zone-table-wrap { overflow-x: auto; transition: opacity 150ms; }
+.zone-table-wrap.is-loading { opacity: 0.4; }
+.zone-table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
+.zone-table th, .zone-table td { padding: 6px 6px; text-align: left; white-space: nowrap; }
+.zone-table thead th {
+  font-size: 0.75rem; font-weight: 600; color: var(--ink-2);
+  border-bottom: 1px solid var(--border);
+}
+.zone-table tbody tr + tr th, .zone-table tbody tr + tr td { border-top: 1px solid var(--border); }
+.zone-table tbody th { font-weight: 500; }
+.zone-table tfoot th, .zone-table tfoot td { font-weight: 700; border-top: 2px solid var(--court-line); }
+.zone-table .num { text-align: right; font-variant-numeric: tabular-nums; }
+.zone-table .muted { color: var(--muted); }
+.zone-swatch {
+  display: inline-block; width: 10px; height: 10px; border-radius: 3px;
+  margin-right: 8px; vertical-align: -1px;
+}
+.diff.above { color: var(--above); }
+.diff.below { color: var(--below); }
+.diff.even { color: var(--ink-2); }
+.diff .arrow { font-size: 0.7em; }
+.diff.low-sample { opacity: 0.45; }
+.low-marker { color: var(--ink-2); font-weight: 700; margin-left: 1px; }
+.table-notes {
+  margin: 10px 0 0; padding-left: 16px;
+  font-size: 0.75rem; color: var(--muted); line-height: 1.4;
+}
+.table-notes li + li { margin-top: 3px; }
 
 .site-header { padding: 24px 0 8px; }
 h1 { margin: 0; font-size: 1.5rem; letter-spacing: -0.01em; }

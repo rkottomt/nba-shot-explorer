@@ -77,6 +77,21 @@ def test_zones(client):
     assert sum(z["attempts"] for z in body["zones"]) == 799
 
 
+@pytest.mark.parametrize("player_id, season_type", [
+    (CURRY, "regular"),
+    (CURRY, "playoffs"),          # 0 shots: sums must still match (0 == 0)
+    (1628983, "playoffs"),        # Shai Gilgeous-Alexander, a playoff player
+])
+def test_zone_attempts_sum_to_shot_count(client, player_id, season_type):
+    """The table and the chart must describe the same shots."""
+    q = f"player_id={player_id}&season_type={season_type}"
+    shots = client.get(f"/api/shots?{q}").get_json()["shots"]
+    zones = client.get(f"/api/zones?{q}").get_json()
+    assert sum(z["attempts"] for z in zones["zones"]) == len(shots)
+    assert zones["totals"]["attempts"] == len(shots)
+    assert sum(z["makes"] for z in zones["zones"]) == sum(s["made"] for s in shots)
+
+
 def test_zones_pps_matches_analysis_pps(client):
     """Each zone's pps equals analysis.pps() over that zone's shots from /api/shots."""
     shots = client.get(f"/api/shots?player_id={CURRY}").get_json()["shots"]

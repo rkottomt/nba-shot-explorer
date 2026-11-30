@@ -1,7 +1,8 @@
 // App state + wiring: controls → fetch → render.
-import { getMeta, getPlayers, getShots } from "./api.js";
+import { getMeta, getPlayers, getShots, getZones } from "./api.js";
 import { drawCourt } from "./court.js";
 import { drawDots, clearDots, describeShot } from "./shotchart.js";
+import { renderZoneTable } from "./zonetable.js";
 
 const d3 = window.d3;
 const DEFAULT_PLAYER = "Stephen Curry";
@@ -33,6 +34,7 @@ const legendEl = document.getElementById("legend");
 const input = document.getElementById("player-input");
 const datalist = document.getElementById("player-list");
 const tooltip = document.getElementById("tooltip");
+const zoneTableEl = document.getElementById("zone-table");
 
 // Dots first, court second: SVG paints in document order, so the court lines sit
 // ON TOP of the dots and the rim/restricted area stay visible in dense areas.
@@ -43,6 +45,7 @@ drawCourt(svg);
 // ---------- status overlay ----------
 function showLoading(text) {
   chartWrap.classList.add("is-loading");
+  zoneTableEl.classList.add("is-loading");
   statusEl.className = "status";
   statusEl.innerHTML = `<span class="spinner" aria-hidden="true"></span>${text}`;
   statusEl.hidden = false;
@@ -50,6 +53,7 @@ function showLoading(text) {
 
 function showMessage(text) {
   chartWrap.classList.remove("is-loading");
+  zoneTableEl.classList.remove("is-loading");
   statusEl.className = "status";
   statusEl.textContent = text;
   statusEl.hidden = false;
@@ -57,6 +61,7 @@ function showMessage(text) {
 
 function showError(text, retry) {
   chartWrap.classList.remove("is-loading");
+  zoneTableEl.classList.remove("is-loading");
   statusEl.className = "status error";
   statusEl.innerHTML = "";
   statusEl.append(text);
@@ -69,6 +74,7 @@ function showError(text, retry) {
 
 function hideStatus() {
   chartWrap.classList.remove("is-loading");
+  zoneTableEl.classList.remove("is-loading");
   statusEl.hidden = true;
 }
 
@@ -102,16 +108,21 @@ function syncInput() {
   input.value = entry && entry.id === state.player.id ? label(entry) : state.player.name;
 }
 
-// ---------- shots ----------
+// ---------- shots + zones ----------
+// Both requests run in parallel under ONE request number, so the chart and the
+// table always describe the same player: a stale pair is dropped together.
 async function loadShots() {
   const requestId = ++latestShotsRequest;
   const { player, season, seasonType } = state;
   titleEl.textContent = `${player.name} · ${SEASON_TYPE_LABEL[seasonType]} ${season}`;
   showLoading(`Loading ${player.name}…`);
 
-  let data;
+  let data, zones;
   try {
-    data = await getShots(player.id, season, seasonType);
+    [data, zones] = await Promise.all([
+      getShots(player.id, season, seasonType),
+      getZones(player.id, season, seasonType),
+    ]);
   } catch (err) {
     if (requestId !== latestShotsRequest) return;           // a newer request owns the screen
     console.error(err);
@@ -119,6 +130,8 @@ async function loadShots() {
     return;
   }
   if (requestId !== latestShotsRequest) return;             // stale: user picked someone else
+
+  renderZoneTable(zoneTableEl, zones);                      // shows 0s and dashes when empty
 
   if (data.shots.length === 0) {
     clearDots(shotsLayer);
