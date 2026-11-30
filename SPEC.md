@@ -133,7 +133,7 @@ Regulation geometry to implement. Check each zone in this order, because the fir
 | 6 | `Mid-Range` | everything else |
 
 **Things the agreement test will catch for you:**
-- **Left vs right sign.** It's not obvious whether NBA's "Left Corner 3" has negative or positive `LOC_X`. Make a guess, run the test, and if the two corner zones are swapped, flip the sign.
+- **Left vs right sign.** This is settled by the spike (§12): `Left Corner 3` has **negative** `LOC_X` and `Right Corner 3` has positive `LOC_X`. If the agreement test shows the corners swapped, the sign check is the bug.
 - **Boundary shots.** A shot recorded exactly on the line (`≤` vs `<`) is where most disagreements will come from. That's why the bar is 99% and not 100%.
 - **Three-point shots** come from NBA's `SHOT_TYPE`, not from the zone. A shot that classifies as a 3 but was recorded as a 2 (a foot on the line) is a disagreement, and that's fine.
 
@@ -154,24 +154,27 @@ CREATE TABLE players (
 );
 
 CREATE TABLE shots (
-    shot_id      INTEGER PRIMARY KEY AUTOINCREMENT,
-    player_id    INTEGER NOT NULL REFERENCES players(player_id),
-    season       TEXT    NOT NULL,        -- '2025-26'
-    season_type  TEXT    NOT NULL,        -- 'regular' | 'playoffs'
-    game_id      TEXT    NOT NULL,
-    game_date    TEXT    NOT NULL,        -- 'YYYY-MM-DD'
-    loc_x        INTEGER NOT NULL,        -- tenths of a foot, hoop at (0,0)
-    loc_y        INTEGER NOT NULL,
-    distance_ft  INTEGER NOT NULL,
-    zone         TEXT    NOT NULL,        -- MY classify_zone(loc_x, loc_y), used by the app
-    zone_nba     TEXT    NOT NULL,        -- NBA's SHOT_ZONE_BASIC, kept only for validation
-    points       INTEGER NOT NULL,        -- 2 or 3, from NBA's SHOT_TYPE
-    made         INTEGER NOT NULL         -- 1 = made, 0 = missed
+    shot_id       INTEGER PRIMARY KEY AUTOINCREMENT,
+    game_id       TEXT    NOT NULL,       -- '0022500002' (keep as text: leading zeros)
+    game_event_id INTEGER NOT NULL,       -- event number within the game
+    player_id     INTEGER NOT NULL REFERENCES players(player_id),
+    season        TEXT    NOT NULL,       -- '2025-26'
+    season_type   TEXT    NOT NULL,       -- 'regular' | 'playoffs'
+    game_date     TEXT    NOT NULL,       -- 'YYYY-MM-DD' (NBA sends YYYYMMDD)
+    loc_x         INTEGER NOT NULL,       -- tenths of a foot, hoop at (0,0)
+    loc_y         INTEGER NOT NULL,
+    distance_ft   INTEGER NOT NULL,
+    zone_nba      TEXT    NOT NULL,       -- NBA's SHOT_ZONE_BASIC
+    my_zone       TEXT,                   -- MY classify_zone(loc_x, loc_y); NULL until analysis.py exists
+    points        INTEGER NOT NULL,       -- 2 or 3, from NBA's SHOT_TYPE
+    made          INTEGER NOT NULL,       -- 1 = made, 0 = missed
+    UNIQUE (game_id, game_event_id)       -- one row per real shot; INSERT OR IGNORE makes re-runs safe
 );
 
 CREATE INDEX idx_shots_lookup ON shots(player_id, season, season_type);
 
--- Precomputed by fetch_shots.py, grouped by MY zone
+-- Precomputed by fetch_shots.py. Grouped by zone_nba for now;
+-- switches to my_zone once classify_zone() fills that column.
 CREATE TABLE league_zone_avg (
     season       TEXT    NOT NULL,
     season_type  TEXT    NOT NULL,
@@ -189,12 +192,15 @@ CREATE TABLE league_zone_avg (
 
 ```python
 rows = conn.execute("""
-    SELECT season, season_type, zone,
+    SELECT season, season_type, zone_nba AS zone,     -- → my_zone once it's filled
            COUNT(*) AS attempts, SUM(made) AS makes, SUM(made * points) AS points
-    FROM shots GROUP BY season, season_type, zone
+    FROM shots GROUP BY season, season_type, zone_nba
 """)
 # for each row: fg_pct = makes / attempts; pps = analysis.pps(points, attempts); INSERT
+# (until analysis.py exists, fetch_shots.py computes points / attempts inline)
 ```
+
+**Loading rules:** shots use `INSERT OR IGNORE`, so re-running the script or retrying a team never creates duplicates. A traded player appears in two teams' responses, so players are de-duplicated by `player_id` and also inserted with `INSERT OR IGNORE`.
 
 Backcourt shots are stored and counted in the table, but they are **not drawn**, because they fall outside the half court.
 
@@ -461,3 +467,6 @@ These were run from my laptop with nba_api 1.12.0 on Python 3.13.13, using seaso
 - `SHOT_TYPE` values are `2PT Field Goal` and `3PT Field Goal`, which map to `points` 2 and 3. `SHOT_MADE_FLAG` maps to `made`.
 - `PLAYER_NAME` is in every row, so the `players` table can be built from the shot data itself with no extra request.
 - **Expected size:** about 7,300 shots per team × 30 teams ≈ 220k regular-season shots. Playoff teams add fewer.
+
+**ETL run (2026-11-30):** 60/60 requests succeeded in about 90 seconds. The database has 219,160 regular-season shots, 14,473 playoff shots (16 teams), 582 players, 14 `league_zone_avg` rows, and is 31 MB. Curry has 799 shots, which matches the spike. There are 0 duplicate `(game_id, game_event_id)` pairs, and a second run read everything from the cache and added 0 rows.
+**Oddity:** only 34 `Backcourt` shots (y > 422) exist in the whole season, and 50% of them went in. Normally there would be hundreds of end-of-quarter heaves at a few percent. NBA.com's shot data seems to leave most heaves out (the reason wasn't confirmed). The effect is negligible: 29 of 219k shots, and Backcourt isn't drawn. The Backcourt FG% in `league_zone_avg` is not meaningful.

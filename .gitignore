@@ -6,3 +6,7 @@ __pycache__/
 data/raw/
 .env
 .env.*
+# SQLite temp files (data/shots.db itself IS committed)
+*.db-journal
+*.db-wal
+*.db-shm
