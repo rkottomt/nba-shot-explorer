@@ -6,21 +6,27 @@ Run from anywhere:  .venv/bin/python scripts/fetch_shots.py
 - Each team's response is cached as a CSV in data/raw/. If the cache file
   exists the request is skipped, so a crash halfway costs nothing.
 - Inserts use INSERT OR IGNORE, so re-running never creates duplicates.
-- league_zone_avg is rebuilt from scratch at the end.
+- At the end, every shot's my_zone is (re)computed with analysis.classify_zone,
+  and league_zone_avg is rebuilt from scratch, grouped by my_zone.
 """
 import sqlite3
+import sys
 import time
+from itertools import groupby
 from pathlib import Path
 
 import pandas as pd
 from nba_api.stats.endpoints import shotchartdetail
 from nba_api.stats.static import teams
 
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))           # so "import analysis" finds the project-root file
+import analysis                         # noqa: E402
+
 SEASON = "2025-26"
 SEASON_TYPES = {"regular": "Regular Season", "playoffs": "Playoffs"}  # our name -> NBA's name
 SLEEP_SECONDS = 1
 
-ROOT = Path(__file__).resolve().parent.parent
 RAW_DIR = ROOT / "data" / "raw"
 DB_PATH = ROOT / "data" / "shots.db"
 SCHEMA_PATH = ROOT / "schema.sql"
@@ -106,23 +112,40 @@ def save(conn: sqlite3.Connection, raw: pd.DataFrame, shots: pd.DataFrame) -> No
     )
 
 
-def rebuild_league_zone_avg(conn: sqlite3.Connection) -> None:
-    """Recompute league averages per (season, season_type, zone).
+def fill_my_zone(conn: sqlite3.Connection) -> None:
+    """Set my_zone = analysis.classify_zone(loc_x, loc_y) for every shot.
 
-    Grouped by zone_nba for now. Once analysis.classify_zone() fills my_zone,
-    switch to my_zone and use analysis.pps() instead of the inline division.
+    Recomputed on every run, so a change to classify_zone() takes effect on re-run.
     """
-    conn.execute("DELETE FROM league_zone_avg")
-    rows = conn.execute("""
-        SELECT season, season_type, zone_nba,
-               COUNT(*), SUM(made), SUM(made * points)
-        FROM shots
-        GROUP BY season, season_type, zone_nba
-    """).fetchall()
+    rows = conn.execute("SELECT shot_id, loc_x, loc_y FROM shots").fetchall()
     conn.executemany(
-        "INSERT INTO league_zone_avg VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-        [(s, st, z, att, mk, pts, mk / att, pts / att) for s, st, z, att, mk, pts in rows],
+        "UPDATE shots SET my_zone = ? WHERE shot_id = ?",
+        [(analysis.classify_zone(x, y), shot_id) for shot_id, x, y in rows],
     )
+
+
+def rebuild_league_zone_avg(conn: sqlite3.Connection) -> None:
+    """Recompute league averages per (season, season_type, my_zone) using analysis.pps()."""
+    conn.execute("DELETE FROM league_zone_avg")
+    conn.row_factory = sqlite3.Row       # rows act like dicts: shot["made"], shot["points"]
+    shots = conn.execute("""
+        SELECT season, season_type, my_zone, made, points
+        FROM shots
+        ORDER BY season, season_type, my_zone   -- groupby needs sorted input
+    """).fetchall()
+    conn.row_factory = None
+
+    rows = []
+    for (season, season_type, zone), group in groupby(
+        shots, key=lambda s: (s["season"], s["season_type"], s["my_zone"])
+    ):
+        group = list(group)
+        attempts = len(group)
+        makes = sum(s["made"] for s in group)
+        points = sum(s["made"] * s["points"] for s in group)
+        rows.append((season, season_type, zone, attempts, makes, points,
+                     makes / attempts, analysis.pps(group)))
+    conn.executemany("INSERT INTO league_zone_avg VALUES (?, ?, ?, ?, ?, ?, ?, ?)", rows)
 
 
 def main() -> None:
@@ -149,10 +172,12 @@ def main() -> None:
             conn.commit()                   # commit per team so a crash keeps progress
             print(f"  {label}: {len(raw)} shots")
 
+    fill_my_zone(conn)
     rebuild_league_zone_avg(conn)
     conn.commit()
 
     print("\n=== summary ===")
+    print("shots with my_zone NULL:", conn.execute("SELECT COUNT(*) FROM shots WHERE my_zone IS NULL").fetchone()[0])
     for st, n in conn.execute("SELECT season_type, COUNT(*) FROM shots GROUP BY season_type"):
         print(f"rows ({st}): {n}")
     print("unique players:", conn.execute("SELECT COUNT(*) FROM players").fetchone()[0])

@@ -18,7 +18,7 @@ CREATE TABLE IF NOT EXISTS shots (
     loc_y         INTEGER NOT NULL,
     distance_ft   INTEGER NOT NULL,
     zone_nba      TEXT    NOT NULL,       -- NBA's SHOT_ZONE_BASIC
-    my_zone       TEXT,                   -- analysis.classify_zone(); NULL until written
+    my_zone       TEXT,                   -- analysis.classify_zone(); filled by fetch_shots.py
     points        INTEGER NOT NULL,       -- 2 or 3, from SHOT_TYPE
     made          INTEGER NOT NULL,       -- 1 = made, 0 = missed
     UNIQUE (game_id, game_event_id)

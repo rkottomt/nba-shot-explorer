@@ -166,8 +166,8 @@ CREATE TABLE shots (
     loc_x         INTEGER NOT NULL,       -- tenths of a foot, hoop at (0,0)
     loc_y         INTEGER NOT NULL,
     distance_ft   INTEGER NOT NULL,
-    zone_nba      TEXT    NOT NULL,       -- NBA's SHOT_ZONE_BASIC
-    my_zone       TEXT,                   -- MY classify_zone(loc_x, loc_y); NULL until analysis.py exists
+    zone_nba      TEXT    NOT NULL,       -- NBA's SHOT_ZONE_BASIC; used ONLY by the agreement test
+    my_zone       TEXT,                   -- MY classify_zone(loc_x, loc_y); used by the API everywhere
     points        INTEGER NOT NULL,       -- 2 or 3, from NBA's SHOT_TYPE
     made          INTEGER NOT NULL,       -- 1 = made, 0 = missed
     UNIQUE (game_id, game_event_id)       -- one row per real shot; INSERT OR IGNORE makes re-runs safe
@@ -175,8 +175,7 @@ CREATE TABLE shots (
 
 CREATE INDEX idx_shots_lookup ON shots(player_id, season, season_type);
 
--- Precomputed by fetch_shots.py. Grouped by zone_nba for now;
--- switches to my_zone once classify_zone() fills that column.
+-- Precomputed by fetch_shots.py, grouped by my_zone, pps via analysis.pps().
 CREATE TABLE league_zone_avg (
     season       TEXT    NOT NULL,
     season_type  TEXT    NOT NULL,
@@ -190,17 +189,10 @@ CREATE TABLE league_zone_avg (
 );
 ```
 
-**How league averages are built** (the last step of the fetch script). SQL does the counting and Python does the math:
+**How the zones and league averages are built** (the last two steps of the fetch script):
 
-```python
-rows = conn.execute("""
-    SELECT season, season_type, zone_nba AS zone,     -- → my_zone once it's filled
-           COUNT(*) AS attempts, SUM(made) AS makes, SUM(made * points) AS points
-    FROM shots GROUP BY season, season_type, zone_nba
-""")
-# for each row: fg_pct = makes / attempts; pps = analysis.pps(points, attempts); INSERT
-# (until analysis.py exists, fetch_shots.py computes points / attempts inline)
-```
+1. `fill_my_zone`: for every shot, `UPDATE shots SET my_zone = analysis.classify_zone(loc_x, loc_y)`. This is recomputed on every run, so a change to `classify_zone()` takes effect when the script is run again (it reads from the cache, so it takes about 2 seconds).
+2. `rebuild_league_zone_avg`: select `(season, season_type, my_zone, made, points)` sorted, group with `itertools.groupby`, and for each group store attempts, makes, points, `fg_pct = makes / attempts` and `pps = analysis.pps(group)`.
 
 **Loading rules:** shots use `INSERT OR IGNORE`, so re-running the script or retrying a team never creates duplicates. A traded player appears in two teams' responses, so players are de-duplicated by `player_id` and also inserted with `INSERT OR IGNORE`.
 
