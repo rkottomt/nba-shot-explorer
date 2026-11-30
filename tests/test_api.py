@@ -170,6 +170,6 @@ def test_index_served(client):
     assert b"NBA Shot Chart Explorer" in r.data
 
 
-@pytest.mark.parametrize("path", ["/css/style.css", "/js/main.js", "/js/court.js"])
+@pytest.mark.parametrize("path", ["/css/style.css", "/js/main.js", "/js/court.js", "/js/stats.js", "/js/constants.js"])
 def test_static_files_served(client, path):
     assert client.get(path).status_code == 200

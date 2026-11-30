@@ -1,4 +1,5 @@
 // Zone breakdown table: one row per zone in court order, plus a Totals row.
+// ± uses the same blue (above) / red (below) as the hexbin, so the two views agree.
 import { DEAD_ZONE, MIN_SAMPLE } from "./constants.js";
 
 // One color per zone, defined as CSS variables in style.css (with dark-mode steps),
@@ -6,6 +7,8 @@ import { DEAD_ZONE, MIN_SAMPLE } from "./constants.js";
 // Both corner threes share violet: they're mirror images of the same shot, on
 // opposite sides of the court, and the row label tells them apart. Green, orange
 // and red are NOT used: they already mean made / missed / below league.
+// (Blue is the "above league" pole in the hexbin but is also Restricted Area here;
+// the two never appear together: zone colors are for rows / highlighting only.)
 export const ZONE_COLOR_VAR = {
   "Restricted Area": "--zone-ra",
   "In The Paint (Non-RA)": "--zone-paint",
@@ -81,7 +84,7 @@ export function renderZoneTable(container, data) {
           <th scope="col" class="num">FGA</th>
           <th scope="col" class="num">FG%</th>
           <th scope="col" class="num" title="Points per shot (field goals only)">PPS</th>
-          <th scope="col" class="num">League PPS</th>
+          <th scope="col" class="num" title="League PPS">Lg PPS</th>
           <th scope="col" class="num" title="PPS minus league PPS">±</th>
         </tr>
       </thead>

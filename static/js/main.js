@@ -1,8 +1,11 @@
 // App state + wiring: controls → fetch → render.
 import { getMeta, getPlayers, getShots, getZones } from "./api.js";
 import { drawCourt } from "./court.js";
-import { drawDots, clearDots, describeShot } from "./shotchart.js";
+import {
+  drawDots, drawHexbin, clearDots, describeShot, describeHex, diffColorScale,
+} from "./shotchart.js";
 import { renderZoneTable } from "./zonetable.js";
+import { MIN_HEX_SHOTS, MIN_HEX_SHOTS_RANGE, FG_DIFF_CLAMP } from "./constants.js";
 
 const d3 = window.d3;
 const DEFAULT_PLAYER = "Stephen Curry";
@@ -13,7 +16,13 @@ const state = {
   season: null,
   seasonType: "regular",
   player: null,              // { id, name }
+  mode: "dots",              // "dots" | "hex"
+  minHexShots: MIN_HEX_SHOTS,
 };
+
+// The last /api/shots response that was drawn. Switching mode or moving the
+// slider redraws from this, without fetching again.
+let current = null;
 
 const playersCache = new Map();   // seasonType -> [{id, name, attempts}]
 let playersByLabel = new Map();   // "Name (FGA)" -> player, for the datalist
@@ -133,7 +142,8 @@ async function loadShots() {
 
   renderZoneTable(zoneTableEl, zones);                      // shows 0s and dashes when empty
 
-  if (data.shots.length === 0) {
+  current = data.shots.length ? data : null;
+  if (!current) {
     clearDots(shotsLayer);
     legendEl.replaceChildren();
     const when = seasonType === "playoffs" ? "playoff" : "regular-season";
@@ -141,12 +151,22 @@ async function loadShots() {
     return;
   }
 
-  const counts = drawDots(shotsLayer, data.shots);
-  renderLegend(counts);
+  renderChart();
   hideStatus();
 }
 
-function renderLegend({ made, attempts, hiddenBackcourt }) {
+/** Draw `current` in the current mode. Cheap: no network. */
+function renderChart() {
+  if (!current) return;
+  if (state.mode === "hex") {
+    const info = drawHexbin(shotsLayer, current.shots, current.league_fg_by_zone, state.minHexShots);
+    renderHexLegend(info);
+  } else {
+    renderDotLegend(drawDots(shotsLayer, current.shots));
+  }
+}
+
+function renderDotLegend({ made, attempts, hiddenBackcourt }) {
   const pct = ((made / attempts) * 100).toFixed(1);
   legendEl.innerHTML = `
     <span class="legend-item"><span class="legend-swatch made"></span>Made</span>
@@ -155,12 +175,24 @@ function renderLegend({ made, attempts, hiddenBackcourt }) {
     ${hiddenBackcourt ? `<span class="legend-note">${hiddenBackcourt} backcourt not shown</span>` : ""}`;
 }
 
+function renderHexLegend({ hexes, colored }) {
+  const color = diffColorScale();
+  const stops = [-FG_DIFF_CLAMP, 0, FG_DIFF_CLAMP].map(color).join(", ");
+  const pts = FG_DIFF_CLAMP * 100;
+  legendEl.innerHTML = `
+    <span class="legend-item">−${pts}
+      <span class="legend-gradient" style="background: linear-gradient(90deg, ${stops})"></span>
+      +${pts} pts FG% vs league</span>
+    <span class="legend-item"><span class="legend-hex-low"></span>&lt; ${state.minHexShots} shots: not colored</span>
+    <span class="legend-note">Size = shot volume · ${colored} of ${hexes} hexes have ≥ ${state.minHexShots} shots</span>`;
+}
+
 // ---------- tooltip (event delegation on the shots layer) ----------
 shotsLayer
   .on("pointerover", (event) => {
     const d = d3.select(event.target).datum();
     if (!d) return;
-    tooltip.innerHTML = describeShot(d);
+    tooltip.innerHTML = Array.isArray(d) ? describeHex(d) : describeShot(d);   // hex bins are arrays
     tooltip.hidden = false;
   })
   .on("pointermove", (event) => {
@@ -205,6 +237,30 @@ document.querySelectorAll('input[name="season-type"]').forEach((radio) =>
     }
   })
 );
+
+// View toggle: dots ↔ hexbin. The slider only applies to the hexbin.
+const sliderField = document.getElementById("min-hex-field");
+const slider = document.getElementById("min-hex");
+const sliderValue = document.getElementById("min-hex-value");
+[slider.min, slider.max] = MIN_HEX_SHOTS_RANGE;
+slider.value = sliderValue.textContent = state.minHexShots;
+
+document.querySelectorAll('input[name="mode"]').forEach((radio) =>
+  radio.addEventListener("change", () => {
+    state.mode = radio.value;
+    sliderField.hidden = state.mode !== "hex";
+    renderChart();
+  })
+);
+
+slider.addEventListener("input", () => {
+  state.minHexShots = Number(slider.value);
+  sliderValue.textContent = slider.value;
+  renderChart();
+});
+
+// Colors come from CSS variables; redraw when the OS switches light/dark.
+window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", renderChart);
 
 // ---------- start ----------
 async function init() {

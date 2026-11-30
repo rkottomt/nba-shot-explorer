@@ -25,6 +25,17 @@
       <label><input type="radio" name="season-type" value="regular" checked><span>Regular season</span></label>
       <label><input type="radio" name="season-type" value="playoffs"><span>Playoffs</span></label>
     </fieldset>
+
+    <fieldset class="toggle">
+      <legend class="field-label">View</legend>
+      <label><input type="radio" name="mode" value="dots" checked><span>Shots</span></label>
+      <label><input type="radio" name="mode" value="hex"><span>Heatmap</span></label>
+    </fieldset>
+
+    <label class="field slider-field" id="min-hex-field" hidden>
+      <span class="field-label">Color hexes with ≥ <output id="min-hex-value">8</output> shots</span>
+      <input id="min-hex" type="range" step="1">
+    </label>
   </section>
 
   <main class="layout">
@@ -50,6 +61,8 @@
 
   <!-- D3 as a global (window.d3); our own code is ES modules. -->
   <script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.9.0/d3.min.js"></script>
+  <!-- d3-hexbin attaches itself to the d3 global as d3.hexbin -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/d3-hexbin/0.2.2/d3-hexbin.min.js"></script>
   <script type="module" src="js/main.js"></script>
 </body>
 </html>
