@@ -95,7 +95,7 @@ nba-shot-explorer/
 │       └── zonetable.js    renders single/compare tables; row click → onZoneClick
 │
 └── tests/
-    ├── test_analysis.py    classify_zone + pps unit tests, plus the ≥99% agreement test
+    ├── test_analysis.py    classify_zone + pps unit tests, plus the ≥ 99.9% agreement test
     └── test_api.py         Flask test client: status codes + JSON shape
 ```
 
@@ -119,29 +119,31 @@ Two pure functions. No imports beyond `math`, and no database or Flask, so they'
 
 This function takes NBA shot coordinates and returns one of 7 zone names. The names are spelled exactly like NBA's `SHOT_ZONE_BASIC` values so the two can be compared directly.
 
-**Coordinate system:** units are tenths of a foot, and the hoop is at (0, 0). The baseline is at y = −47.5 and half court is at y = 422.5.
+**Coordinate system:** units are tenths of a foot, and the hoop is at (0, 0). The hoop sits 5.25 ft in from the baseline, so the baseline is at y = −52.5 and half court is at y = 470 − 52.5 = 417.5. *(The first draft said −47.5 and 422.5. That was wrong.)*
 
 Regulation geometry to implement. Check each zone in this order, because the first match wins:
 
 | Order | Zone | Rule (NBA units) |
 |---|---|---|
-| 1 | `Backcourt` | y > 422.5 |
-| 2 | `Restricted Area` | distance from hoop ≤ 40 (4 ft arc) |
-| 3 | `In The Paint (Non-RA)` | \|x\| ≤ 80 and y ≤ 142.5 (16 ft lane, 19 ft to the free-throw line) |
-| 4 | `Left Corner 3` / `Right Corner 3` | \|x\| ≥ 220 and y ≤ 92.5 (22 ft corner, straight line 14 ft up from the baseline) |
+| 1 | `Backcourt` | y > 417.5 |
+| 2 | `Restricted Area` | distance from hoop **< 40** (4 ft arc; NBA labels d = 40 exactly as paint) |
+| 3 | `In The Paint (Non-RA)` | \|x\| **≤ 80** and y **≤ 138** (16 ft lane; FT line is 19 ft from baseline = 137.5, and NBA labels y = 138 paint, y = 139 mid-range) |
+| 4 | `Left Corner 3` / `Right Corner 3` | \|x\| ≥ 220 and y **≤ 87.5** (22 ft corner, straight line 14 ft up from the baseline = 140 − 52.5) |
 | 5 | `Above the Break 3` | distance ≥ 237.5 (23 ft 9 in arc) |
 | 6 | `Mid-Range` | everything else |
 
+*The inclusive and exclusive edges above (bold) were checked against how NBA actually labels borderline coordinates in `shots.db`. `tests/test_analysis.py` pins each one.*
+
 **Things the agreement test will catch for you:**
 - **Left vs right sign.** This is settled by the spike (§12): `Left Corner 3` has **negative** `LOC_X` and `Right Corner 3` has positive `LOC_X`. If the agreement test shows the corners swapped, the sign check is the bug.
-- **Boundary shots.** A shot recorded exactly on the line (`≤` vs `<`) is where most disagreements will come from. That's why the bar is 99% and not 100%.
+- **Boundary shots.** A shot recorded exactly on the line (`≤` vs `<`) is where most disagreements will come from. The agreement run found 4 such boundary bugs (99.61% → 100%). The bar is 99.9%: it catches any real boundary mistake while allowing a few odd coordinates if the data changes.
 - **Three-point shots** come from NBA's `SHOT_TYPE`, not from the zone. A shot that classifies as a 3 but was recorded as a 2 (a foot on the line) is a disagreement, and that's fine.
 
-### `pps(points: int, attempts: int) -> float | None`
+### `pps(shots) -> float | None`
 
-This returns points per field-goal attempt, or `None` when `attempts == 0`. Here `points` is the total points from made field goals. Free throws are excluded, which is a deliberate simplification to state out loud in the demo.
+This takes an iterable of shots, each with `made` (0/1) and `points` (2/3), as dicts or `sqlite3.Row`s. It returns the points from made field goals divided by attempts, or `None` when there are no shots. Free throws are excluded, which is a deliberate simplification to state out loud in the demo.
 
-It's used by `fetch_shots.py` (league averages) and `db.py` (player zone stats), so the PPS formula is written in exactly one place.
+It's used by `fetch_shots.py` (league averages) and `db.py` (player zone stats), so the PPS formula is written in exactly one place. Callers pass the shot rows for one zone, not pre-summed totals.
 
 ---
 
@@ -329,7 +331,7 @@ Tests and CI come first, and deployment happens on Day 1, so problems show up ea
 | 3 | **`tests/test_analysis.py` first:** hand-picked points (see §9) + `pps` cases + the agreement test | The tests exist and fail, which is expected because `analysis.py` is empty |
 | 4 | **`analysis.py` by hand** | The unit tests pass |
 | 5 | `.github/workflows/test.yml` | The Actions tab is green on GitHub |
-| 6 | `schema.sql` + `fetch_shots.py` (both season types, both zone columns, league averages) | `shots.db` exists, and **the agreement test passes at ≥ 99%** |
+| 6 | `schema.sql` + `fetch_shots.py` (both season types, both zone columns, league averages) | `shots.db` exists, and **the agreement test passes at ≥ 99.9%** |
 | 7 | `db.py` + `app.py`: `/api/meta`, `/api/players`, `/api/shots` + `tests/test_api.py` for them | The endpoints return correct JSON and CI is green |
 | 8 | `index.html`, `court.js`, `api.js`, `drawDots` | Picking a player shows dots on a correct court (**MVP feature 1**) |
 | 9 | Commit `shots.db` (check `ls -lh` < 100 MB), `render.yaml`, and deploy | The live URL works |
@@ -373,7 +375,7 @@ Tests and CI come first, and deployment happens on Day 1, so problems show up ea
 def test_zone_agreement_with_nba():
     rows = sqlite3.connect(DB).execute("SELECT loc_x, loc_y, zone_nba FROM shots").fetchall()
     agree = sum(classify_zone(x, y) == z for x, y, z in rows)
-    assert agree / len(rows) >= 0.99
+    assert agree / len(rows) >= 0.999
 ```
 - It calls `classify_zone()` **live**. It does not read the stored `zone` column, so it tests the current code rather than whatever was saved last.
 - On failure, print the most common `(mine, nba)` mismatch pairs. That points straight to the bug, such as swapped corners.
@@ -437,7 +439,7 @@ services:
 ## 11. Known limitations (good oral-exam talking points)
 
 - PPS ignores free throws, so it understates the value of shots at the rim.
-- My zones match NBA's on ≥ 99% of shots, not 100%. The remaining shots are on the lines, and the test output shows which boundaries cause them.
+- My zones match NBA's on **100%** of 233,633 shots after fixing 4 boundary bugs that the agreement test found. The test requires ≥ 99.9%.
 - One season only. Adding more means running the script again with `--season 2024-25`.
 - The hexbin slider is there because small samples are noisy. The default of 8 is a judgment call, and the slider lets the viewer see that.
 - The data is a static snapshot as of the time the script was run, not live.
