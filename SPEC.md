@@ -424,7 +424,7 @@ services:
 
 - `db.py` opens the database with `sqlite3.connect(f"file:{DB_PATH}?mode=ro", uri=True)`, where `DB_PATH` is built relative to `db.py`.
 - **Free tier behavior:** the service spins down after **15 minutes** with no traffic, and spinning back up takes **about 1 minute**. Open the site a few minutes before the demo. The ephemeral filesystem is fine here because the app never writes.
-- **Not yet verified:** that gunicorn picks up Render's `$PORT` without an explicit `--bind`. Check this in the first deploy at step 9. If it doesn't, change the start command to `gunicorn app:app --bind 0.0.0.0:$PORT`.
+- **Verified (2026-11-30):** with `PORT` set and no `--bind`, gunicorn 27 listens on `0.0.0.0:$PORT`. Checked locally with `PORT=5077 python -m gunicorn app:app`, which returned 200. No `--bind` is needed.
 
 ---
 
