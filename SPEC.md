@@ -50,7 +50,7 @@ The schema and API still take a `season` parameter. Adding another season later 
 **Why each choice fits**
 
 - **SQLite is committed to git** because Render's free filesystem is ephemeral (wiped on every redeploy, restart, or spin-down). NBA.com also often blocks cloud-server IPs, and a read-only file avoids both problems.
-- **One league-wide request replaces about 500 per-player requests.** `ShotChartDetail(player_id=0, team_id=0, ...)` returns every shot in the season, so there are only 2 requests in total. If that times out, there is a per-team fallback (see §8).
+- **One request per team, not one per player.** `ShotChartDetail(team_id=<team>, player_id=0, ...)` returns every shot that team's players took, about 7,300 rows per team-season. That's 30 teams × 2 season types = **60 requests**, about 2 minutes with a 1-second pause between calls, instead of about 1,100 per-player requests. Each shot belongs to exactly one team, so the 30 results never overlap, and a player traded mid-season simply shows up under both teams. The league-wide call (`team_id=0, player_id=0`) does **not** work; see §12.
 - **League averages are computed from our own data, using our own zones.** That keeps the "vs league" comparison apples-to-apples.
 
 ---
@@ -319,7 +319,7 @@ Tests and CI come first, and deployment happens on Day 1, so problems show up ea
 | # | Task | Done when |
 |---|---|---|
 | 1 | Set up venv, `requirements*.txt`, `.python-version`, folders, `git init`, push to GitHub | `pip install -r requirements-dev.txt` works |
-| 2 | **Spike:** one `ShotChartDetail(player_id=0, team_id=0, season_type_all_star='Regular Season', context_measure_simple='FGA')` call in a REPL | About 200k rows with `LOC_X`, `LOC_Y`, `SHOT_ZONE_BASIC`, and `SHOT_TYPE`. **If it times out**, loop over the 30 team IDs with `player_id=0`, sleeping 1s between calls |
+| 2 | **Spike ✅ done (§12):** `ShotChartDetail(team_id=1610612744, player_id=0, season_nullable='2025-26', season_type_all_star='Regular Season', context_measure_simple='FGA')` | Got 7,280 GSW rows, 24 columns, status 200. The fetch script loops this over all 30 team IDs from `nba_api.stats.static.teams`, pausing 1 second between calls and retrying a failed call once |
 | 3 | **`tests/test_analysis.py` first:** hand-picked points (see §9) + `pps` cases + the agreement test | The tests exist and fail, which is expected because `analysis.py` is empty |
 | 4 | **`analysis.py` by hand** | The unit tests pass |
 | 5 | `.github/workflows/test.yml` | The Actions tab is green on GitHub |
@@ -435,3 +435,29 @@ services:
 - One season only. Adding more means running the script again with `--season 2024-25`.
 - The hexbin slider is there because small samples are noisy. The default of 8 is a judgment call, and the slider lets the viewer see that.
 - The data is a static snapshot as of the time the script was run, not live.
+
+---
+
+## 12. Spike findings (2026-11-30)
+
+These were run from my laptop with nba_api 1.12.0 on Python 3.13.13, using season `2025-26`, Regular Season, `context_measure_simple='FGA'`.
+
+| Request | Result |
+|---|---|
+| `team_id=0, player_id=0` (league-wide) | **HTTP 500, empty body.** It failed twice, about 6 seconds each, so the server rejected it rather than timing out |
+| `team_id=0, player_id=201939` (Curry) | 200 OK, 799 rows × 24 columns |
+| `team_id=1610612744, player_id=0` (GSW) | 200 OK, 7,280 rows × 24 columns, 22 players |
+
+**Conclusion:** the same headers and parameters work for one player or one team, so the problem isn't blocking or bad parameters. stats.nba.com doesn't serve the unscoped league-wide query. The design uses **per-team requests** (§2).
+
+**Headers:** nba_api 1.12.0 sends browser-like headers: Chrome 145 `User-Agent`, `Referer: https://www.nba.com/`, `Accept: application/json, text/plain, */*`, `Accept-Language`, `Sec-Ch-Ua*`, and `Sec-Fetch-Dest`. The first request had no cookie and still succeeded. Akamai bot-manager cookies (`bm_s`, `bm_so`) were set by the response and sent on the next request automatically. No header changes are needed.
+
+**Data facts for `fetch_shots.py` and `classify_zone()`:**
+- **Columns:** `GRID_TYPE, GAME_ID, GAME_EVENT_ID, PLAYER_ID, PLAYER_NAME, TEAM_ID, TEAM_NAME, PERIOD, MINUTES_REMAINING, SECONDS_REMAINING, EVENT_TYPE, ACTION_TYPE, SHOT_TYPE, SHOT_ZONE_BASIC, SHOT_ZONE_AREA, SHOT_ZONE_RANGE, SHOT_DISTANCE, LOC_X, LOC_Y, SHOT_ATTEMPTED_FLAG, SHOT_MADE_FLAG, GAME_DATE, HTM, VTM`
+- **Corner sign: `Left Corner 3` has NEGATIVE `LOC_X`** (GSW: −248 to −221) and `Right Corner 3` has positive `LOC_X` (221 to 249). Curry's shots agree.
+- The corner minimum |x| is 221, which is consistent with the §4 rule `|x| ≥ 220`. Paint |x| ≤ 80 and Restricted Area |x| ≤ 39 also match §4.
+- `LOC_Y` ranged from −39 to 452. The one Backcourt shot was at y = 452, which is past 422.5 as expected.
+- `GAME_DATE` comes as **`YYYYMMDD`** (e.g. `20251021`), so convert it to `YYYY-MM-DD` before storing.
+- `SHOT_TYPE` values are `2PT Field Goal` and `3PT Field Goal`, which map to `points` 2 and 3. `SHOT_MADE_FLAG` maps to `made`.
+- `PLAYER_NAME` is in every row, so the `players` table can be built from the shot data itself with no extra request.
+- **Expected size:** about 7,300 shots per team × 30 teams ≈ 220k regular-season shots. Playoff teams add fewer.
