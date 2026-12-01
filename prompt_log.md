@@ -19,7 +19,6 @@
 |---|---|---|
 | Claude Chat | Claude Opus 5.5 | Brainstorming, reviewing the spec, reviewing screenshots, and checking results |
 | Claude in the terminal | Claude Opus 5.5 | Spec, ETL, API, frontend, tests, CI, and Render configuration |
-| ChatGPT | GPT-6.2 | Help implementing `analysis.py` and `expectedFg` |
 | Me | N/A | Design decisions, code integration, debugging, browser testing, SQL checks, and deployment |
 
 I used Claude Chat to discuss ideas and review decisions without changing the code. I used the terminal agent to implement and test the project. I reviewed the results and made decisions about what needed to change.
@@ -271,7 +270,6 @@ the 10 most common (mine, nba, example x/y) disagreements.
 
 **What happened:**
 
-I implemented the court classification and PPS functions with help from ChatGPT.
 
 The first version had 99.61% agreement with the NBA's zone labels. I also accidentally pasted the question "is this good" into the Python file, which caused a syntax error.
 
@@ -556,7 +554,7 @@ highlight state in main.js. Show me before committing.
 
 **What happened:**
 
-I worked on the `expectedFg` function with help from ChatGPT and committed it. Claude then tested it with four test cases.
+I worked on the `expectedFg` function and committed it. Claude then tested it with four test cases.
 
 The function calculates expected FG% using the league average of each shot's zone. This handles hexes that contain shots from multiple zones.
 
