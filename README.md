@@ -108,3 +108,41 @@ See `prompt_log.md` and `prompt_log_raw.md` for more details about my developmen
 - The dataset covers only the 2025–26 season and is not updated live.
 - Hexagon sizes in compare mode represent raw shot volume, so players with more attempts may have larger hexagons.
 - Backcourt statistics are excluded because of bias in the source data.
+
+## Running Locally
+
+**Requirements:** Python 3.13 and [uv](https://docs.astral.sh/uv/) (or plain `pip`). Node.js is optional; it's only needed to run the JavaScript tests.
+
+```bash
+git clone https://github.com/rkottomt/nba-shot-explorer.git
+cd nba-shot-explorer
+
+# Create a virtual environment and install dependencies
+uv venv .venv
+source .venv/bin/activate
+uv pip install -r requirements-dev.txt
+# (without uv: python3.13 -m venv .venv && source .venv/bin/activate && pip install -r requirements-dev.txt)
+
+# Start the app
+python -m flask --app app run --port 5001
+```
+
+Then open http://127.0.0.1:5001.
+
+The shot database (`data/shots.db`) is already included in the repository, so no API keys or data downloads are needed.
+
+### Running the tests
+
+```bash
+pytest -v
+```
+
+This runs the Python tests, the zone-agreement test against all 233,633 shots, and the JavaScript tests (if Node.js is installed).
+
+### Rebuilding the database (optional)
+
+```bash
+python scripts/fetch_shots.py
+```
+
+This downloads the 2025–26 shot data from NBA.com through `nba_api` (60 requests, about 2 minutes) and rebuilds `data/shots.db`. NBA.com sometimes rate-limits or blocks requests, which is why the finished database is committed.
