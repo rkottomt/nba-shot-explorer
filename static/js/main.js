@@ -1,16 +1,24 @@
 // App state + wiring: controls → fetch → render.
-import { getMeta, getPlayers, getShots, getZones } from "./api.js";
+import { getMeta, getPlayers, getShots, getZones, isAbort, isTimeout, REQUEST_TIMEOUT_MS } from "./api.js";
 import { drawCourt } from "./court.js";
 import {
   drawDots, binShots, hexSizeMax, drawHexbin, clearDots,
   describeShot, describeHex, diffColorScale, applyHighlight,
 } from "./shotchart.js";
-import { renderZoneTable, renderCompareTable, markSelectedRow } from "./zonetable.js";
+import { renderZoneTable, renderCompareTable, renderTableMessage, markSelectedRow } from "./zonetable.js";
+import { matchPlayer, hintFor } from "./players.js";
 import { MIN_HEX_SHOTS, MIN_HEX_SHOTS_RANGE, FG_DIFF_CLAMP } from "./constants.js";
+
+// H3: hand-written; strips accents so "nikola jokic" matches "Nikola Jokić".
+import { normalizeName } from "./stats.js";
 
 const d3 = window.d3;
 const DEFAULT_PLAYER = "Stephen Curry";
 const SEASON_TYPE_LABEL = { regular: "Regular season", playoffs: "Playoffs" };
+
+// M2: if a request is still running after this long, say the server may be waking up.
+const WAKING_AFTER_MS = 3000;
+const WAKING_TEXT = "Waking up the server… free hosting sleeps when idle; this can take up to a minute.";
 
 // ---------- state ----------
 const state = {
@@ -29,14 +37,19 @@ const state = {
 const current = { A: null, B: null };
 
 const playersCache = new Map();   // seasonType -> [{id, name, attempts}]
+let currentPlayers = [];          // the list for the current season type (for matchPlayer)
 let playersByLabel = new Map();   // "Name (FGA)" -> player, for the datalist
-let playersByName = new Map();    // lowercase name -> player, so typing a bare name works
+let playersByName = new Map();    // normalizeName(name) -> player
 
 // Stale-response guard: every load gets a number; only the NEWEST may render.
 // A and B are fetched together under ONE number, so both courts and the table
 // always come from the same request (picking quickly can't mix old and new).
 let latestRequest = 0;
 let latestPlayersRequest = 0;
+
+// M1: the in-flight load's AbortController. A new load cancels the old one, so
+// rapid switching doesn't leave a queue of requests for players no longer shown.
+let inflight = null;
 
 // ---------- panels ----------
 // Each court panel has the same parts; panel B is shown only in compare mode.
@@ -104,6 +117,9 @@ function hideStatus(p) {
 
 const FRIENDLY_ERROR =
   "Couldn't reach the server. If the site was idle it may be waking up (about a minute on the free tier).";
+const TIMEOUT_ERROR =
+  `The server didn't answer within ${REQUEST_TIMEOUT_MS / 1000} seconds. It may still be waking up; try again.`;
+const errorText = (err) => (isTimeout(err) ? TIMEOUT_ERROR : FRIENDLY_ERROR);
 
 // ---------- players ----------
 const label = (p) => `${p.name} (${p.attempts})`;
@@ -117,8 +133,9 @@ async function loadPlayers() {
   }
   if (requestId !== latestPlayersRequest) return;          // season type changed again meanwhile
 
+  currentPlayers = players;
   playersByLabel = new Map(players.map((p) => [label(p), p]));
-  playersByName = new Map(players.map((p) => [p.name.toLowerCase(), p]));
+  playersByName = new Map(players.map((p) => [normalizeName(p.name), p]));
   datalist.replaceChildren(
     ...players.map((p) => Object.assign(document.createElement("option"), { value: label(p) }))
   );
@@ -129,7 +146,7 @@ async function loadPlayers() {
 /** Show a player in an input, with FGA if they're in the current list. */
 function syncInput(input, player) {
   if (!player) return;
-  const entry = playersByName.get(player.name.toLowerCase());
+  const entry = playersByName.get(normalizeName(player.name));
   input.value = entry && entry.id === player.id ? label(entry) : player.name;
 }
 
@@ -156,20 +173,41 @@ async function load() {
   }
   zoneTableEl.classList.add("is-loading");
 
+  // M1: cancel the previous load's requests; this load gets its own controller.
+  inflight?.abort();
+  const controller = new AbortController();
+  inflight = controller;
+  const opts = { signal: controller.signal };
+
+  // M2: still waiting after 3 s? Say why (Render's free tier sleeps when idle).
+  const wakeTimer = setTimeout(() => {
+    if (requestId === latestRequest) for (const s of slots) showLoading(panels[s], WAKING_TEXT);
+  }, WAKING_AFTER_MS);
+
   let results;
   try {
     // One flat Promise.all: [shotsA, zonesA, shotsB, zonesB] (B only if active).
     const flat = await Promise.all(slots.flatMap((s) => [
-      getShots(playerFor(s).id, season, seasonType),
-      getZones(playerFor(s).id, season, seasonType),
+      getShots(playerFor(s).id, season, seasonType, opts),
+      getZones(playerFor(s).id, season, seasonType, opts),
     ]));
     results = Object.fromEntries(slots.map((s, i) => [s, { shots: flat[2 * i], zones: flat[2 * i + 1] }]));
   } catch (err) {
-    if (requestId !== latestRequest) return;                // a newer request owns the screen
+    if (isAbort(err) || requestId !== latestRequest) return;  // replaced by a newer load: not an error
     console.error(err);
-    for (const s of slots) showError(panels[s], FRIENDLY_ERROR, load);
+    // H1: nothing from the previous player may stay on screen under the new title.
+    for (const s of slots) {
+      current[s] = null;
+      clearDots(panels[s].layer);
+      panels[s].legend.replaceChildren();
+      showError(panels[s], errorText(err), load);
+    }
     zoneTableEl.classList.remove("is-loading");
+    renderTableMessage(zoneTableEl, "Zone stats couldn't be loaded. Use “Try again” on the court.");
     return;
+  } finally {
+    clearTimeout(wakeTimer);
+    if (inflight === controller) inflight = null;
   }
   if (requestId !== latestRequest) return;                  // stale: user changed something
 
@@ -230,7 +268,15 @@ function renderCharts() {
       renderDotLegend(p, drawDots(p.layer, shots));
     }
     applyHighlight(p.layer, state.highlightZone);
-    hideStatus(p);
+
+    // L4: highlighting a zone this player never shot from would leave the court
+    // fully dimmed with no explanation, so say so.
+    const zone = state.highlightZone;
+    if (zone && !shots.some((shot) => shot.zone === zone)) {
+      showMessage(p, `${playerFor(s).name} took no ${zone} shots.`);
+    } else {
+      hideStatus(p);
+    }
   }
 }
 
@@ -305,18 +351,52 @@ for (const p of Object.values(panels)) {
 }
 
 // ---------- player pickers (A and B share one datalist) ----------
+const hints = { A: document.getElementById("player-a-hint"), B: document.getElementById("player-b-hint") };
+
+function setHint(slot, text, invalid = false) {
+  hints[slot].textContent = text;
+  (slot === "A" ? inputA : inputB).setAttribute("aria-invalid", String(invalid));
+}
+
+/** L5: tell the user when both pickers hold the same player. */
+function updateSameHint() {
+  const same = state.compare && state.playerA && state.playerB && state.playerA.id === state.playerB.id;
+  if (same) setHint("B", "Same player as A: both sides will match.");
+  else if (hints.B.textContent.startsWith("Same player")) setHint("B", "");
+}
+
 function wirePicker(input, slot) {
   const key = slot === "A" ? "playerA" : "playerB";
-  const select = () => {
-    const value = input.value.trim();
-    const player = playersByLabel.get(value) ?? playersByName.get(value.toLowerCase());
-    if (!player || player.id === state[key]?.id) return;    // not a full match yet, or no change
-    state[key] = { id: player.id, name: player.name };
+
+  const choose = (player) => {
+    setHint(slot, "");
     input.value = label(player);
+    if (player.id === state[key]?.id) return;               // already showing them
+    state[key] = { id: player.id, name: player.name };
+    updateSameHint();
     load();
   };
-  input.addEventListener("input", select);     // fires when a datalist option is picked
-  input.addEventListener("change", select);    // Enter / blur after typing a name
+
+  // While typing: only an EXACT name (or a datalist pick, which is an exact
+  // label) selects, so "Curry" doesn't jump to someone mid-word.
+  input.addEventListener("input", () => {
+    const exact = playersByLabel.get(input.value.trim());
+    const result = exact ? { kind: "exact", player: exact } : matchPlayer(input.value, currentPlayers, normalizeName);
+    if (result.kind === "exact") choose(result.player);
+  });
+
+  // Enter / leaving the box: also accept a unique partial ("jokic"). Otherwise
+  // H2: explain why nothing changed, and put the box back to who's on screen,
+  // so the input never disagrees with the chart.
+  input.addEventListener("change", () => {
+    const typed = input.value.trim();
+    const result = matchPlayer(typed, currentPlayers, normalizeName);
+    if (result.kind === "exact" || result.kind === "partial") return choose(result.player);
+    const shown = state[key];
+    setHint(slot, hintFor(result, typed, shown?.name), result.kind !== "empty");
+    if (shown) syncInput(input, shown);
+    else input.value = "";
+  });
 
   // Select-all on focus so a new name can be typed immediately. When focus comes
   // from a click, the browser's mouseup right after would clear the selection,
@@ -339,6 +419,7 @@ compareToggle.addEventListener("change", () => {
   playerBField.hidden = !state.compare;
   layoutEl.classList.toggle("compare", state.compare);
   playerALabel.textContent = state.compare ? "Player A" : "Player";
+  updateSameHint();
   if (state.compare) {
     load();                        // fetches B (or prompts for it); A comes from the same request
     if (!state.playerB) inputB.focus();
@@ -387,6 +468,7 @@ window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", ren
 // ---------- start ----------
 async function init() {
   showLoading(panels.A, "Loading players…");
+  const wakeTimer = setTimeout(() => showLoading(panels.A, WAKING_TEXT), WAKING_AFTER_MS);   // M2
   try {
     const meta = await getMeta();
     state.season = meta.default.season;
@@ -396,10 +478,12 @@ async function init() {
   } catch (err) {
     console.error(err);
     panels.A.title.textContent = "Shot chart";
-    showError(panels.A, FRIENDLY_ERROR, init);
+    showError(panels.A, errorText(err), init);
     return;
+  } finally {
+    clearTimeout(wakeTimer);
   }
-  const first = playersByName.get(DEFAULT_PLAYER.toLowerCase()) ?? [...playersByLabel.values()][0];
+  const first = playersByName.get(normalizeName(DEFAULT_PLAYER)) ?? [...playersByLabel.values()][0];
   state.playerA = { id: first.id, name: first.name };
   syncInput(inputA, state.playerA);
   load();

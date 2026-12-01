@@ -411,7 +411,7 @@ services:
     runtime: python
     plan: free
     buildCommand: pip install -r requirements.txt
-    startCommand: gunicorn app:app
+    startCommand: gunicorn app:app --threads 4
 ```
 
 | Key | Note from the docs |

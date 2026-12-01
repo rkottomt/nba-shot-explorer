@@ -120,6 +120,21 @@ body {
 .zone-table tbody tr.selected th { font-weight: 700; }
 .zone-table tbody tr.selected .zone-swatch { box-shadow: 0 0 0 2px var(--surface), 0 0 0 3.5px var(--ink-2); }
 .zone-table .totals-row { cursor: pointer; }
+
+/* M3: phones. At 375px the 6-column table was 16px too wide and the ± column was
+   cut off. Tighter cells first; below 400px drop FG% (PPS carries the same signal). */
+@media (max-width: 480px) {
+  .zone-table { font-size: 0.78rem; }
+  .zone-table th, .zone-table td { padding: 5px 3px; }
+  .panel.side-panel, .panel.chart-panel { padding: 12px; }   /* beats .panel (declared later) */
+}
+@media (max-width: 400px) {
+  .zone-table .col-fg { display: none; }
+}
+
+/* H1 table error state, L5 same-player note */
+.table-message { margin: 8px 0; color: var(--ink-2); }
+.compare-note { margin: 0 0 6px; font-size: 0.78rem; color: var(--muted); }
 .zone-table tfoot th, .zone-table tfoot td { font-weight: 700; border-top: 2px solid var(--court-line); }
 .zone-table .num { text-align: right; font-variant-numeric: tabular-nums; }
 .zone-table .muted { color: var(--muted); }
@@ -155,11 +170,11 @@ h1 { margin: 0; font-size: 1.5rem; letter-spacing: -0.01em; }
 }
 .field { display: flex; flex-direction: column; gap: 4px; flex: 1 1 260px; }
 .field-label { font-size: 0.8rem; color: var(--ink-2); font-weight: 600; }
-#player-input {
+.picker {
   font: inherit; padding: 8px 10px; border-radius: 8px;
   border: 1px solid var(--border); background: var(--surface); color: var(--ink);
 }
-#player-input:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.picker:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
 
 .toggle { border: 0; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: 4px; }
 .toggle legend { padding: 0; margin-bottom: 4px; width: 100%; }
@@ -232,6 +247,11 @@ h2 { margin: 0; font-size: 1.05rem; }
 
 /* ---------- hexbin controls + legend ---------- */
 .slider-field { flex: 0 1 220px; }
+
+/* H2: hint under a picker when typed text didn't select anyone */
+.picker-hint { min-height: 0; font-size: 0.78rem; color: var(--ink-2); }
+.picker-hint:empty { display: none; }
+.picker[aria-invalid="true"] { border-color: var(--below); }
 .slider-field[hidden] { display: none; }
 #min-hex { width: 100%; accent-color: var(--ink); }
 .legend-gradient { width: 72px; height: 10px; border-radius: 3px; }

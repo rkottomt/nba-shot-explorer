@@ -41,7 +41,7 @@ function row(z) {
         title="Click to highlight ${z.zone} on the court">
       <th scope="row">${swatch}${z.zone}</th>
       <td class="num">${z.attempts}</td>
-      <td class="num">${z.attempts ? pct(z.fg_pct) : DASH}</td>
+      <td class="num col-fg">${z.attempts ? pct(z.fg_pct) : DASH}</td>
       <td class="num">${z.attempts ? num(z.pps) : DASH}</td>
       <td class="num muted">${num(z.league_pps)}</td>
       ${diffCell(z.pps_diff, z.attempts)}
@@ -79,6 +79,7 @@ export function renderCompareTable(container, zonesA, zonesB, nameA, nameB) {
   const shownA = zonesA.zones.filter((z) => !HIDDEN_ZONES.has(z.zone));
   const ta = zonesA.totals;
   const tb = zonesB.totals;
+  const samePlayer = zonesA.player.id === zonesB.player.id;   // L5
 
   const rows = shownA.map((a) => {
     const b = byZoneB.get(a.zone);
@@ -103,6 +104,7 @@ export function renderCompareTable(container, zonesA, zonesB, nameA, nameB) {
 
   container.innerHTML = `
     <p class="compare-key"><b>A</b> ${esc(nameA)} (${ta.attempts} FGA) · <b>B</b> ${esc(nameB)} (${tb.attempts} FGA)</p>
+    ${samePlayer ? `<p class="compare-note">A and B are the same player, so both columns match and nothing is bolded.</p>` : ""}
     <table class="zone-table compare-table">
       <thead>
         <tr>
@@ -135,6 +137,11 @@ export function renderCompareTable(container, zonesA, zonesB, nameA, nameB) {
     </ul>`;
 }
 
+/** Replace the table with a message (H1: never leave the previous player's numbers up). */
+export function renderTableMessage(container, text) {
+  container.innerHTML = `<p class="table-message">${esc(text)}</p>`;
+}
+
 /** Mark the row for `zone` as selected (null clears). Called by main.js. */
 export function markSelectedRow(container, zone) {
   for (const tr of container.querySelectorAll("tbody tr[data-zone]")) {
@@ -162,7 +169,7 @@ export function renderZoneTable(container, data) {
         <tr>
           <th scope="col">Zone</th>
           <th scope="col" class="num">FGA</th>
-          <th scope="col" class="num">FG%</th>
+          <th scope="col" class="num col-fg">FG%</th>
           <th scope="col" class="num" title="Points per shot (field goals only)">PPS</th>
           <th scope="col" class="num" title="League PPS">Lg PPS</th>
           <th scope="col" class="num" title="PPS minus league PPS">±</th>
@@ -173,7 +180,7 @@ export function renderZoneTable(container, data) {
         <tr class="totals-row">
           <th scope="row">Totals</th>
           <td class="num">${t.attempts}</td>
-          <td class="num">${pct(totalFg)}</td>
+          <td class="num col-fg">${pct(totalFg)}</td>
           <td class="num">${num(t.pps)}</td>
           <td class="num muted">${num(t.league_pps)}</td>
           ${diffCell(totalDiff, t.attempts)}

@@ -15,16 +15,18 @@
   <section class="controls" aria-label="Chart controls">
     <label class="field">
       <span class="field-label" id="player-a-label">Player</span>
-      <input id="player-input" list="player-list" placeholder="Search players…"
-             autocomplete="off" spellcheck="false">
+      <input id="player-input" class="picker" list="player-list" placeholder="Search players…"
+             autocomplete="off" spellcheck="false" aria-describedby="player-a-hint">
       <datalist id="player-list"></datalist>
+      <span class="picker-hint" id="player-a-hint" aria-live="polite"></span>
     </label>
 
     <label class="field" id="player-b-field" hidden>
       <span class="field-label">Player B</span>
       <!-- Same datalist as player A: one list of names for both pickers. -->
-      <input id="player-b-input" list="player-list" placeholder="Pick a player to compare…"
-             autocomplete="off" spellcheck="false">
+      <input id="player-b-input" class="picker" list="player-list" placeholder="Pick a player to compare…"
+             autocomplete="off" spellcheck="false" aria-describedby="player-b-hint">
+      <span class="picker-hint" id="player-b-hint" aria-live="polite"></span>
     </label>
 
     <label class="check">

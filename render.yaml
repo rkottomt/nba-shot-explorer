@@ -5,4 +5,7 @@ services:
     runtime: python                 # replaces the deprecated "env" key
     plan: free                      # must be explicit; omitted = paid 0.5c-512mb
     buildCommand: pip install -r requirements.txt
-    startCommand: gunicorn app:app  # gunicorn binds 0.0.0.0:$PORT on its own (verified locally)
+    # --threads 4: one worker, four request threads, so a slow request (or one the
+    # browser already cancelled) does not block the others. Each request opens its
+    # own read-only SQLite connection, so threads never share a connection.
+    startCommand: gunicorn app:app --threads 4  # binds 0.0.0.0:$PORT on its own (verified locally)
