@@ -9,3 +9,16 @@ export function expectedFg(hexShots, leagueFg) {
   }
   return counted ? total / counted : null;
 }
+
+// Make names comparable: "Nikola Jokić" and "nikola jokic" → "nikola jokic".
+export function normalizeName(s) {
+  if (s == null) {
+    return "";
+  }
+
+  return s.normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .trim()
+    .replace(/\s+/g, " ");
+}
